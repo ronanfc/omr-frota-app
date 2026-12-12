@@ -1,0 +1,394 @@
+import { apiBaseUrl } from './settings'
+import type {
+  Equipment,
+  OperationRecord,
+  QueuedRecord,
+  Session,
+  User,
+} from './types'
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly data: unknown
+
+  constructor(message: string, status = 0, data: unknown = null) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.data = data
+  }
+}
+
+let tokenAtual: string | null = null
+let aoExpirarSessao: (() => void | Promise<void>) | null = null
+
+export function setApiToken(token: string | null): void {
+  tokenAtual = token ?? null
+}
+
+export function setUnauthorizedHandler(
+  handler: (() => void | Promise<void>) | null,
+): void {
+  aoExpirarSessao = handler
+}
+
+interface CorpoErro {
+  message?: string
+  errors?: Record<string, string[]>
+}
+
+function comoCorpoErro(data: unknown): CorpoErro | null {
+  if (!data || typeof data !== 'object') {
+    return null
+  }
+
+  return data as CorpoErro
+}
+
+/** Mensagem em português a partir do corpo de erro do Laravel. */
+export function mensagemDeErro(
+  status: number,
+  data: unknown,
+  fallback: string | null = null,
+): string {
+  const corpo = comoCorpoErro(data)
+
+  if (corpo?.errors) {
+    const primeira = Object.values(corpo.errors).flat().filter(Boolean)[0]
+
+    if (primeira) {
+      return String(primeira)
+    }
+  }
+
+  if (corpo?.message && corpo.message.trim() !== '') {
+    return corpo.message
+  }
+
+  if (fallback) {
+    return fallback
+  }
+
+  if (status === 401) {
+    return 'Sua sessão expirou. Entre novamente.'
+  }
+
+  if (status === 403) {
+    return 'Sua conta não tem permissão para esta ação.'
+  }
+
+  if (status === 404) {
+    return 'Endereço não encontrado no servidor.'
+  }
+
+  if (status === 419) {
+    return 'A sessão expirou. Entre novamente.'
+  }
+
+  if (status === 429) {
+    return 'Muitas tentativas. Aguarde um pouco e tente de novo.'
+  }
+
+  if (status >= 500) {
+    return 'O servidor não conseguiu concluir a operação. Tente de novo.'
+  }
+
+  return 'Não foi possível concluir a operação.'
+}
+
+async function lerCorpo(resposta: Response): Promise<unknown> {
+  const tipo = resposta.headers.get('content-type') ?? ''
+
+  if (tipo.includes('application/json')) {
+    try {
+      return await resposta.json()
+    } catch {
+      return null
+    }
+  }
+
+  try {
+    const texto = await resposta.text()
+    return texto ? { message: texto } : null
+  } catch {
+    return null
+  }
+}
+
+interface OpcoesRequisicao {
+  method?: string
+  body?: BodyInit | null
+  headers?: Record<string, string>
+  timeoutMs?: number
+}
+
+async function requisicao<T>(
+  caminho: string,
+  { method = 'GET', body = null, headers = {}, timeoutMs = 30000 }: OpcoesRequisicao = {},
+): Promise<T> {
+  const base = await apiBaseUrl()
+  const cabecalhos: Record<string, string> = {
+    Accept: 'application/json',
+    ...headers,
+  }
+
+  if (tokenAtual) {
+    cabecalhos.Authorization = `Bearer ${tokenAtual}`
+  }
+
+  const controlador = new AbortController()
+  const prazo = setTimeout(() => controlador.abort(), timeoutMs)
+
+  let resposta: Response
+
+  try {
+    resposta = await fetch(`${base}${caminho}`, {
+      method,
+      headers: cabecalhos,
+      body,
+      signal: controlador.signal,
+    })
+  } catch (erro) {
+    if (erro instanceof Error && erro.name === 'AbortError') {
+      throw new ApiError('O servidor demorou demais para responder.')
+    }
+
+    throw new ApiError('Sem conexão com o servidor. Verifique a rede.')
+  } finally {
+    clearTimeout(prazo)
+  }
+
+  const data = await lerCorpo(resposta)
+
+  if (resposta.status === 401) {
+    if (aoExpirarSessao) {
+      await aoExpirarSessao()
+    }
+
+    throw new ApiError(mensagemDeErro(401, data), 401, data)
+  }
+
+  if (!resposta.ok) {
+    throw new ApiError(mensagemDeErro(resposta.status, data), resposta.status, data)
+  }
+
+  return data as T
+}
+
+/** Login troca e-mail e senha por um token do aparelho. */
+export async function login(
+  email: string,
+  password: string,
+  deviceName: string,
+): Promise<Session> {
+  return requisicao<Session>('/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, device_name: deviceName }),
+  })
+}
+
+export async function logout(): Promise<void> {
+  await requisicao<{ message: string }>('/logout', { method: 'POST' })
+}
+
+export async function me(): Promise<User> {
+  return requisicao<User>('/me')
+}
+
+export async function updateProfileName(name: string): Promise<User> {
+  return requisicao<User>('/me', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  })
+}
+
+export async function uploadAvatar(
+  blob: Blob,
+): Promise<{ avatar_url: string | null }> {
+  const dados = new FormData()
+  dados.append('photo', blob, nomeDoArquivo(blob))
+
+  return requisicao<{ avatar_url: string | null }>('/me/avatar', {
+    method: 'POST',
+    body: dados,
+  })
+}
+
+export async function deleteAvatar(): Promise<{ avatar_url: string | null }> {
+  return requisicao<{ avatar_url: string | null }>('/me/avatar', {
+    method: 'DELETE',
+  })
+}
+
+export async function listEquipments(): Promise<Equipment[]> {
+  const data = await requisicao<{ data?: Equipment[] }>('/equipments')
+  return Array.isArray(data.data) ? data.data : []
+}
+
+/** Últimos registros da própria conta, usados no dashboard. */
+export async function listMyRecords(perPage = 5): Promise<OperationRecord[]> {
+  const data = await requisicao<{ data?: OperationRecord[] }>(
+    `/records?mine=1&per_page=${perPage}`,
+  )
+  return Array.isArray(data.data) ? data.data : []
+}
+
+export interface HourMeterOcr {
+  hour_meter: number
+  raw_text?: string
+  confidence?: number
+}
+
+/**
+ * Lê o visor pelo OCR free do servidor. 422, 404 e falha de rede viram
+ * `null` para o formulário liberar a digitação; um 401 continua sendo
+ * propagado para o app voltar ao login.
+ */
+export async function ocrHourMeter(blob: Blob): Promise<HourMeterOcr | null> {
+  const dados = new FormData()
+  dados.append('photo', blob, nomeDoArquivo(blob))
+
+  try {
+    return await requisicao<HourMeterOcr>('/ocr/hour-meter', {
+      method: 'POST',
+      body: dados,
+    })
+  } catch (erro) {
+    if (erro instanceof ApiError && erro.status === 401) {
+      throw erro
+    }
+
+    return null
+  }
+}
+
+function adicionarCampos(
+  dados: FormData,
+  registro: QueuedRecord,
+  campos: (keyof QueuedRecord)[],
+): void {
+  for (const campo of campos) {
+    const valor = registro[campo]
+
+    if (valor !== null && valor !== undefined && valor !== '') {
+      dados.append(campo, String(valor))
+    }
+  }
+}
+
+/**
+ * Envia a abertura ou um registro já encerrado (quando o operador criou e
+ * encerrou offline antes do primeiro sync). As fotos têm papéis distintos:
+ * `photo` é o visor de abertura, `equipment_photo` é o equipamento e
+ * `closing_hour_meter_photo` é o visor de encerramento.
+ */
+export async function createRecord(
+  registro: QueuedRecord,
+): Promise<OperationRecord> {
+  const dados = new FormData()
+
+  dados.append('lifecycle', registro.closed_on ? 'closed' : 'open')
+
+  adicionarCampos(dados, registro, [
+    'client_uuid',
+    'equipment_id',
+    'recorded_on',
+    'recorded_at',
+    'operator_name',
+    'hour_meter',
+    'hour_meter_source',
+    'status',
+    'stop_started_on',
+    'stop_started_at',
+    'stop_reason',
+    'return_forecast_at',
+    'location',
+    'fuel_liters',
+    'notes',
+    'cache_warning',
+  ])
+
+  if (registro.closed_on) {
+    adicionarCampos(dados, registro, [
+      'closed_on',
+      'closed_at',
+      'closing_hour_meter',
+      'closing_hour_meter_source',
+      'close_client_uuid',
+    ])
+  }
+
+  if (registro.photo_blob) {
+    dados.append(
+      'equipment_photo',
+      registro.photo_blob,
+      nomeDoArquivo(registro.photo_blob),
+    )
+  }
+
+  if (registro.hour_meter_photo_blob) {
+    dados.append(
+      'photo',
+      registro.hour_meter_photo_blob,
+      nomeDoArquivo(registro.hour_meter_photo_blob),
+    )
+  }
+
+  if (registro.closing_hour_meter_photo_blob) {
+    dados.append(
+      'closing_hour_meter_photo',
+      registro.closing_hour_meter_photo_blob,
+      nomeDoArquivo(registro.closing_hour_meter_photo_blob),
+    )
+  }
+
+  return requisicao<OperationRecord>('/records', { method: 'POST', body: dados })
+}
+
+/** Encerra um registro que já existe no servidor. */
+export async function closeRecord(
+  registro: QueuedRecord,
+): Promise<OperationRecord> {
+  if (!registro.server_id) {
+    throw new ApiError('Registro ainda não sincronizado.')
+  }
+
+  const dados = new FormData()
+
+  adicionarCampos(dados, registro, [
+    'close_client_uuid',
+    'closed_on',
+    'closed_at',
+    'closing_hour_meter',
+    'closing_hour_meter_source',
+  ])
+
+  if (registro.closing_hour_meter_photo_blob) {
+    dados.append(
+      'closing_hour_meter_photo',
+      registro.closing_hour_meter_photo_blob,
+      nomeDoArquivo(registro.closing_hour_meter_photo_blob),
+    )
+  }
+
+  return requisicao<OperationRecord>(
+    `/records/${registro.server_id}/close`,
+    { method: 'POST', body: dados },
+  )
+}
+
+function nomeDoArquivo(blob: Blob): string {
+  const tipo = blob.type ?? ''
+
+  if (tipo.includes('png')) {
+    return 'foto.png'
+  }
+
+  if (tipo.includes('webp')) {
+    return 'foto.webp'
+  }
+
+  return 'foto.jpg'
+}

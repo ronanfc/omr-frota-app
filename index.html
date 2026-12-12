@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b1120" />
+    <meta name="description" content="Lançamento diário da frota da OMR Construções." />
+    <script>
+      ;(function () {
+        try {
+          var chave = 'omr-frota:tema'
+          var modo = localStorage.getItem(chave)
+
+          if (modo !== 'claro' && modo !== 'escuro' && modo !== 'sistema') {
+            modo = 'sistema'
+          }
+
+          var escuro =
+            modo === 'escuro' ||
+            (modo === 'sistema' &&
+              typeof window.matchMedia === 'function' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches)
+
+          var tema = escuro ? 'dark' : 'light'
+          document.documentElement.setAttribute('data-theme', tema)
+          document.documentElement.style.colorScheme = tema
+
+          var meta = document.querySelector('meta[name="theme-color"]')
+
+          if (meta) {
+            meta.setAttribute('content', escuro ? '#0b1120' : '#f6f7f9')
+          }
+        } catch (erro) {
+          var prefereEscuro =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches
+          var temaPadrao = prefereEscuro ? 'dark' : 'light'
+          document.documentElement.setAttribute('data-theme', temaPadrao)
+          document.documentElement.style.colorScheme = temaPadrao
+          var metaPadrao = document.querySelector('meta[name="theme-color"]')
+
+          if (metaPadrao) {
+            metaPadrao.setAttribute(
+              'content',
+              prefereEscuro ? '#0b1120' : '#f6f7f9',
+            )
+          }
+        }
+      })()
+    </script>
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+    <title>OMR Frota</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

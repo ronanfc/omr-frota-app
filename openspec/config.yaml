@@ -1,0 +1,82 @@
+schema: spec-driven
+
+# Store do aplicativo da frota: /home/ronan/omr/frota-app.
+#
+# Cobre o PWA instalável, o modo offline, a fila de sincronização e o
+# consumo da API. A API em si (endpoints, tabelas, painel, autenticação por
+# token) é especificada no store do site:
+#   ../omr-site/openspec/
+
+context: |
+  Aplicativo de campo da frota da OMR Construções, para operador registrar o
+  dia pelo celular Android. Projeto greenfield, irmão do site em
+  /home/ronan/omr/omr-site.
+
+  Contrato com o site:
+    O app consome a API versionada em /api/v1 definida no store
+    ../omr-site/openspec. Mudança de contrato exige mudança nos dois
+    stores, cada uma no seu.
+    O app é publicado em /frota/ da mesma instância do site, pelo build em
+    ../omr-site/public/frota/. Mesma origem significa sem CORS e sem
+    domínio embutido no bundle.
+    A API é consumida na própria origem em que o app é servido (/frota/
+    consome /api/v1). O endereço do servidor é configuração do sistema
+    (deploy), não um campo de tela; nenhum domínio literal no código ou no
+    build.
+
+  Stack (validada contra as versões reais no registro npm):
+    vue 3.5.47
+    typescript 5.9.3 + vue-tsc 3.4.1 + @vue/tsconfig 0.9.1
+    vite 8.4.2
+    @vitejs/plugin-vue 6.1.1 (peer vue ^3.2.25 e vite ^5–^8)
+    vite-plugin-pwa 2.0.0 (peer vite ^3–^8, Node >= 20.19)
+    idb 8.0.4 (IndexedDB com Blob, para a fila offline)
+    vitest 5.1.2 + fake-indexeddb 6.2.9 (testes de unidade)
+    Node 22, no serviço `pwa` do compose.yaml da raiz.
+
+  Decisões estruturais:
+    Vue 3 com Composition API e TypeScript: é a stack em que o time tem mais
+      experiência, o que reduz o custo de manutenção; a tipagem cobre o
+      contrato da API e os estados da fila.
+    Offline-first: o registro é gravado no aparelho antes de qualquer contato
+      com o servidor; a fila vive em IndexedDB, nunca em localStorage, porque
+      a foto de celular não cabe no orçamento de ~5 MB do localStorage.
+    Idempotência: o app gera `client_uuid` com crypto.randomUUID antes de
+      enfileirar. Reenviar o mesmo identificador não cria duplicata no servidor.
+    Sincronização dispara ao abrir, no evento `online` e por ação manual.
+      Não usa Background Sync API: suporte irregular e difícil de depurar.
+    Uma foto por registro, enviada em multipart junto dos campos.
+    Exportação CSV é feita no cliente, com BOM e separador ponto e vírgula,
+      para abrir corretamente no Excel em português.
+    O app abre com token salvo mesmo sem conexão e mostra os dados em cache.
+
+  Ambiente: os containers são orquestrados pelo compose.yaml da raiz
+  /home/ronan/omr. Todo comando parte de /home/ronan/omr e passa pelo Compose:
+  `docker compose exec pwa <comando>`. A máquina precisa apenas de Docker.
+
+  Idioma: português do Brasil em interface, conteúdo e mensagens. Os artefatos
+  de planejamento são em português, exceto os marcadores estruturais do schema
+  (`## Purpose`, `## ADDED Requirements`, `### Requirement:`, `#### Scenario:`).
+
+  Fontes proibidas — não ler, copiar, referenciar ou inferir a partir destes:
+    ~/omrconstrucoes-old/
+    ~/omrconstrucoes.rar
+    ~/omrconstrucoes - Copia/
+
+  Fora de escopo: loja de aplicativos, notificações push, geolocalização,
+  assinatura digital, múltiplas fotos por registro, edição ou exclusão de
+  registros no app, relatórios gerenciais.
+
+rules:
+  proposal:
+    - Sempre incluir uma seção "Fora de escopo".
+    - Justificar decisões de stack contra as versões reais dos pacotes, não de memória.
+    - Declarar quando a mudança depende de contrato novo na API do site.
+  design:
+    - Registrar em "Riscos e trade-offs" qualquer decisão com alternativa plausível descartada.
+    - Nenhum domínio ou URL literal de produção em exemplos e config.
+    - Ao introduzir dependência, declarar a versão e a razão da escolha.
+  tasks:
+    - Cada tarefa deve ser verificável de forma objetiva (comando ou assert).
+    - Sempre incluir uma tarefa de testes automatizados antes da verificação manual.
+    - Comandos que tocam containers devem usar `docker compose`, nunca o host.
