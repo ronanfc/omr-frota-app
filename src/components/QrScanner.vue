@@ -15,6 +15,15 @@ type BarcodeDetectorCtor = new (options: {
   formats: string[]
 }) => BarcodeDetectorLike
 
+type DecodificadorQr = (
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options?: {
+    inversionAttempts?: 'dontInvert' | 'onlyInvert' | 'attemptBoth' | 'invertFirst'
+  },
+) => { data: string } | null
+
 const video = ref<HTMLVideoElement | null>(null)
 const mensagem = ref('Aponte a câmera para o QR da máquina.')
 const ativo = ref(true)
@@ -22,6 +31,10 @@ const ativo = ref(true)
 let stream: MediaStream | null = null
 let animacao = 0
 let detector: BarcodeDetectorLike | null = null
+let jsQr: DecodificadorQr | null = null
+let canvas: HTMLCanvasElement | null = null
+let contexto: CanvasRenderingContext2D | null = null
+let ultimaLeitura = 0
 
 function parar(): void {
   ativo.value = false
@@ -35,22 +48,9 @@ function parar(): void {
   stream = null
 }
 
-async function quadro(): Promise<void> {
-  if (!ativo.value || !video.value || !detector) {
+function agendar(): void {
+  if (!ativo.value) {
     return
-  }
-
-  try {
-    const codigos = await detector.detect(video.value)
-    const bruto = codigos[0]?.rawValue?.trim()
-
-    if (bruto) {
-      parar()
-      emit('scan', bruto)
-      return
-    }
-  } catch {
-    // Um quadro ruim não interrompe a leitura.
   }
 
   animacao = requestAnimationFrame(() => {
@@ -58,13 +58,92 @@ async function quadro(): Promise<void> {
   })
 }
 
-async function iniciar(): Promise<void> {
-  const Construtor = (
-    globalThis as unknown as { BarcodeDetector?: BarcodeDetectorCtor }
-  ).BarcodeDetector
+async function quadro(): Promise<void> {
+  if (!ativo.value || !video.value) {
+    return
+  }
 
-  if (!Construtor) {
-    const texto = 'Este navegador não tem leitor de QR. Use o modo manual.'
+  try {
+    if (detector) {
+      const codigos = await detector.detect(video.value)
+
+      if (!ativo.value) {
+        return
+      }
+
+      const bruto = codigos[0]?.rawValue?.trim()
+
+      if (bruto) {
+        parar()
+        emit('scan', bruto)
+        return
+      }
+    } else if (jsQr && canvas && contexto) {
+      const elemento = video.value
+      const agora = performance.now()
+
+      if (
+        elemento.videoWidth > 0 &&
+        elemento.videoHeight > 0 &&
+        agora - ultimaLeitura >= 120
+      ) {
+        ultimaLeitura = agora
+
+        const escala = Math.min(
+          1,
+          640 / Math.max(elemento.videoWidth, elemento.videoHeight),
+        )
+        const largura = Math.max(1, Math.round(elemento.videoWidth * escala))
+        const altura = Math.max(1, Math.round(elemento.videoHeight * escala))
+
+        if (canvas.width !== largura || canvas.height !== altura) {
+          canvas.width = largura
+          canvas.height = altura
+        }
+
+        contexto.drawImage(elemento, 0, 0, largura, altura)
+        const imagem = contexto.getImageData(0, 0, largura, altura)
+        const resultado = jsQr(imagem.data, largura, altura, {
+          inversionAttempts: 'attemptBoth',
+        })
+        const bruto = resultado?.data?.trim()
+
+        if (bruto) {
+          parar()
+          emit('scan', bruto)
+          return
+        }
+      }
+    }
+  } catch {
+    // Um quadro ruim não interrompe a leitura.
+  }
+
+  agendar()
+}
+
+async function carregarJsQr(): Promise<boolean> {
+  try {
+    const modulo = await import('jsqr')
+    jsQr = modulo.default
+    canvas = document.createElement('canvas')
+    contexto = canvas.getContext('2d', { willReadFrequently: true })
+
+    return contexto !== null
+  } catch {
+    return false
+  }
+}
+
+async function iniciar(): Promise<void> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.mediaDevices?.getUserMedia
+  ) {
+    const texto =
+      typeof window !== 'undefined' && window.isSecureContext === false
+        ? 'A câmera precisa de uma conexão segura (HTTPS). Use o modo manual ou acesse o app por HTTPS.'
+        : 'Este navegador não permite abrir a câmera. Use o modo manual.'
     mensagem.value = texto
     emit('error', texto)
     return
@@ -77,13 +156,38 @@ async function iniciar(): Promise<void> {
     })
 
     if (!video.value) {
+      parar()
       return
     }
 
     video.value.srcObject = stream
     await video.value.play()
 
-    detector = new Construtor({ formats: ['qr_code'] })
+    const Construtor = (
+      globalThis as unknown as { BarcodeDetector?: BarcodeDetectorCtor }
+    ).BarcodeDetector
+
+    if (Construtor) {
+      try {
+        detector = new Construtor({ formats: ['qr_code'] })
+      } catch {
+        detector = null
+      }
+    }
+
+    if (!detector) {
+      const carregado = await carregarJsQr()
+
+      if (!carregado) {
+        parar()
+        const texto =
+          'Não foi possível carregar o leitor de QR. Use o modo manual.'
+        mensagem.value = texto
+        emit('error', texto)
+        return
+      }
+    }
+
     void quadro()
   } catch {
     const texto =

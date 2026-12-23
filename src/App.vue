@@ -1,13 +1,29 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { me, setApiToken, setUnauthorizedHandler } from './api'
+import { login, me, setApiToken, setUnauthorizedHandler, verifyPassword } from './api'
 import Avatar from './components/Avatar.vue'
 import BotaoInstalar from './components/BotaoInstalar.vue'
+import InstallGuide from './components/InstallGuide.vue'
 import MarcaOmr from './components/MarcaOmr.vue'
 import Toast from './components/Toast.vue'
+import {
+  lerCredenciais,
+  limparCredenciais,
+  salvarCredenciais,
+  type Credenciais,
+} from './credentials'
+import { getEquipmentsCachedAt } from './equipments'
+import { prepararDadosOffline } from './offline'
+import { detectarAmbiente } from './install'
 import { sairDaConta } from './logout'
 import { countPendingForUser } from './queue'
-import { clearSession, getSession, saveUser } from './settings'
+import {
+  clearSession,
+  getSession,
+  getSetting,
+  saveSession,
+  saveUser,
+} from './settings'
 import { syncPending } from './sync'
 import Dashboard from './screens/Dashboard.vue'
 import History from './screens/History.vue'
@@ -50,6 +66,20 @@ const menuAberto = ref(false)
 const modoTema = ref<ModoTema>(lerModoTema())
 const avatarRef = ref<HTMLButtonElement | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
+const avisoLogin = ref<string | null>(null)
+const revalidando = ref(false)
+
+const ambiente = detectarAmbiente()
+const jaInstalado = ref(ambiente.instalado)
+const guiaInstalacao = ref(false)
+const offlinePronto = ref(false)
+const equipamentosCacheEm = ref<string | null>(null)
+let avisoOfflineProntoMostrado = false
+const urlAtual =
+  typeof window === 'undefined' ? '' : window.location.href
+const mostrarInstalar = computed(
+  () => instalavel.value || (ambiente.movel && !jaInstalado.value),
+)
 
 const emAjustes = computed(() => tela.value === 'settings')
 
@@ -60,22 +90,153 @@ aplicarModoTema(modoTema.value)
 async function abrir(): Promise<void> {
   const guardada = await getSession()
 
-  if (guardada.token && guardada.user) {
+  if (guardada.user) {
     setApiToken(guardada.token)
     sessao.value = { token: guardada.token, user: guardada.user }
 
     if (typeof navigator === 'undefined' || navigator.onLine) {
-      try {
-        const atual = await me()
-        await saveUser(atual)
-        sessao.value = { token: guardada.token, user: atual }
-      } catch {
-        // Sessão inválida já é tratada pelo handler de 401.
-      }
+      await revalidarSessaoOnline()
     }
   }
 
   iniciando.value = false
+}
+
+async function entrarComCredenciais(credenciais: Credenciais): Promise<void> {
+  const aparelho =
+    (await getSetting<string>('device_name', 'aplicativo-de-campo')) ||
+    'aplicativo-de-campo'
+  const data = await login(credenciais.email, credenciais.senha, aparelho)
+
+  setApiToken(data.token)
+  await saveSession({ token: data.token, user: data.user })
+
+  try {
+    await salvarCredenciais(credenciais.email, credenciais.senha, data.user)
+  } catch {
+    // A sessão online continua válida mesmo sem regravar o offline.
+  }
+
+  sessao.value = data
+  avisoLogin.value = null
+}
+
+async function encerrarSessaoInvalida({
+  limpar = true,
+  mensagem = 'Sua senha ou conta mudou. Entre novamente.',
+}: { limpar?: boolean; mensagem?: string } = {}): Promise<void> {
+  await clearSession()
+
+  if (limpar) {
+    await limparCredenciais()
+  }
+
+  setApiToken(null)
+  sessao.value = null
+  tela.value = 'home'
+  menuAberto.value = false
+  avisoLogin.value = mensagem
+}
+
+/**
+ * Quando o app volta a ficar online, confere se a senha guardada ainda é a
+ * mesma. O endpoint de verificação não cria outro token; se a sessão não
+ * tiver token (login offline), faz o login normal para obter um.
+ */
+async function revalidarSessaoOnline(): Promise<void> {
+  if (revalidando.value || !sessao.value) {
+    return
+  }
+
+  revalidando.value = true
+
+  try {
+    const credenciais = await lerCredenciais()
+
+    if (!credenciais) {
+      // Sessão antiga, criada antes do login offline existir: só confere
+      // o token; não há senha guardada para comparar.
+      if (sessao.value.token) {
+        try {
+          const atual = await me()
+          await saveUser(atual)
+          sessao.value = { token: sessao.value.token, user: atual }
+        } catch {
+          // 401 é tratado pelo handler; falha de rede mantém a sessão.
+        }
+      }
+
+      return
+    }
+
+    if (sessao.value.token) {
+      try {
+        await verifyPassword(credenciais.senha)
+        const atual = await me()
+        await saveUser(atual)
+        await salvarCredenciais(atual.email, credenciais.senha, atual)
+        sessao.value = { token: sessao.value.token, user: atual }
+        avisoLogin.value = null
+      } catch (falha) {
+        const status = (falha as { status?: number })?.status
+
+        if (status === 401) {
+          await encerrarSessaoInvalida({
+            limpar: false,
+            mensagem: 'Sua sessão expirou. Entre novamente.',
+          })
+        } else if (status === 422 || status === 403) {
+          await encerrarSessaoInvalida()
+        }
+      }
+
+      return
+    }
+
+    // Sessão criada offline (por exemplo, depois de sair da conta): ao
+    // voltar a conexão, faz o login normal para obter um token.
+    try {
+      await entrarComCredenciais(credenciais)
+    } catch (falha) {
+      const status = (falha as { status?: number })?.status
+
+      if (status === 401 || status === 422 || status === 403) {
+        await encerrarSessaoInvalida()
+      }
+    }
+  } finally {
+    revalidando.value = false
+  }
+}
+
+function marcarOfflinePronto(avisar: boolean): void {
+  if (offlinePronto.value) {
+    return
+  }
+
+  offlinePronto.value = true
+
+  if (avisar && !avisoOfflineProntoMostrado) {
+    avisoOfflineProntoMostrado = true
+    mostrarToast(
+      'Aplicativo guardado no aparelho. Já pode usar sem internet.',
+      { tipo: 'sucesso', duracao: 6000 },
+    )
+  }
+}
+
+/**
+ * Depois do login (ou ao voltar a conexão) guarda a lista de equipamentos
+ * para o QR e o formulário funcionarem offline, e pede armazenamento
+ * persistente para o navegador não apagar a fila e as fotos.
+ */
+async function prepararOffline(): Promise<void> {
+  if (!sessao.value?.token || !online.value) {
+    return
+  }
+
+  const resultado = await prepararDadosOffline()
+  equipamentosCacheEm.value = resultado.atualizado_em
 }
 
 async function atualizarPendentes(): Promise<void> {
@@ -88,7 +249,7 @@ async function atualizarPendentes(): Promise<void> {
 }
 
 async function sincronizar({ silencioso = false } = {}): Promise<void> {
-  if (!sessao.value?.user?.id) {
+  if (!sessao.value?.user?.id || !sessao.value.token) {
     return
   }
 
@@ -131,10 +292,19 @@ watch(
 )
 
 watch(
+  () => [sessao.value?.token, online.value, revalidando.value] as const,
+  ([token, conectado, validando]) => {
+    if (token && conectado && !validando) {
+      sincronizar({ silencioso: true })
+    }
+  },
+)
+
+watch(
   () => [sessao.value?.token, online.value] as const,
   ([token, conectado]) => {
     if (token && conectado) {
-      sincronizar({ silencioso: true })
+      void prepararOffline()
     }
   },
 )
@@ -243,10 +413,15 @@ onMounted(() => {
     sessao.value = null
     tela.value = 'home'
     menuAberto.value = false
+    avisoLogin.value = 'Sua sessão expirou. Entre novamente.'
   })
 
   const ficouOnline = (): void => {
     online.value = true
+
+    if (sessao.value) {
+      void revalidarSessaoOnline()
+    }
   }
   const ficouOffline = (): void => {
     online.value = false
@@ -256,12 +431,17 @@ onMounted(() => {
   }
   const instalou = (): void => {
     instalavel.value = false
+    jaInstalado.value = true
+  }
+  const offlineReady = (): void => {
+    marcarOfflinePronto(true)
   }
 
   window.addEventListener('online', ficouOnline)
   window.addEventListener('offline', ficouOffline)
   window.addEventListener('pwa-installable', podeInstalar)
   window.addEventListener('appinstalled', instalou)
+  window.addEventListener('pwa-offline-ready', offlineReady)
   document.addEventListener('pointerdown', fecharAoClicarFora)
   document.addEventListener('keydown', fecharComEscape)
   window.addEventListener('popstate', aoVoltarNoNavegador)
@@ -271,6 +451,7 @@ onMounted(() => {
     window.removeEventListener('offline', ficouOffline)
     window.removeEventListener('pwa-installable', podeInstalar)
     window.removeEventListener('appinstalled', instalou)
+    window.removeEventListener('pwa-offline-ready', offlineReady)
     document.removeEventListener('pointerdown', fecharAoClicarFora)
     document.removeEventListener('keydown', fecharComEscape)
     window.removeEventListener('popstate', aoVoltarNoNavegador)
@@ -286,6 +467,18 @@ onMounted(() => {
 
   instalavel.value = Boolean(window.__installPrompt)
 
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.ready
+      .then(() => marcarOfflinePronto(false))
+      .catch(() => {})
+  }
+
+  void getEquipmentsCachedAt()
+    .then((data) => {
+      equipamentosCacheEm.value = data
+    })
+    .catch(() => {})
+
   abrir()
 })
 
@@ -296,9 +489,11 @@ onBeforeUnmount(() => {
 })
 
 function entrar(novaSessao: Session): void {
+  setApiToken(novaSessao.token)
   sessao.value = novaSessao
   tela.value = 'home'
   menuAberto.value = false
+  avisoLogin.value = null
   atualizacao.value += 1
 }
 
@@ -316,9 +511,12 @@ function atualizarUsuario(usuario: User): void {
 }
 
 async function instalar(): Promise<void> {
+  fecharMenu()
+
   const prompt = typeof window !== 'undefined' ? window.__installPrompt : null
 
   if (!prompt) {
+    guiaInstalacao.value = true
     return
   }
 
@@ -337,7 +535,12 @@ async function instalar(): Promise<void> {
 
   <Login
     v-else-if="!sessao"
-    :installable="instalavel"
+    :installable="mostrarInstalar"
+    :install-label="
+      instalavel ? 'Instalar aplicativo' : 'Como instalar aplicativo'
+    "
+    :online="online"
+    :aviso="avisoLogin"
     @logged-in="entrar"
     @install="instalar()"
   />
@@ -356,7 +559,13 @@ async function instalar(): Promise<void> {
           {{ online ? 'Online' : 'Offline' }}
         </span>
 
-        <BotaoInstalar v-if="instalavel" @click="instalar()" />
+        <BotaoInstalar
+          v-if="mostrarInstalar"
+          :rotulo="
+            instalavel ? 'Instalar aplicativo' : 'Como instalar aplicativo'
+          "
+          @click="instalar()"
+        />
 
         <button
           ref="avatarRef"
@@ -467,6 +676,31 @@ async function instalar(): Promise<void> {
           <div class="menu-separador" role="presentation"></div>
 
           <button
+            v-if="mostrarInstalar"
+            type="button"
+            class="menu-item"
+            role="menuitem"
+            @click="instalar()"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="12" rx="2" />
+              <path d="M8 20h8M12 16v4" />
+              <path d="M12 7v5M9.8 9.8 12 12l2.2-2.2" />
+            </svg>
+            <span>Instalar aplicativo</span>
+          </button>
+
+          <button
             type="button"
             class="menu-item menu-sair"
             role="menuitem"
@@ -500,7 +734,11 @@ async function instalar(): Promise<void> {
         :pending-count="pendentes"
         :online="online"
         :syncing="sincronizando"
+        :installable="mostrarInstalar"
+        :offline-ready="offlinePronto"
+        :equipments-cached-at="equipamentosCacheEm"
         @sync="sincronizar()"
+        @install="instalar()"
         @user-updated="atualizarUsuario"
         @logged-out="sair"
         @back="voltarParaInicio"
@@ -550,6 +788,13 @@ async function instalar(): Promise<void> {
       </button>
     </nav>
   </div>
+
+  <InstallGuide
+    v-if="guiaInstalacao"
+    :ambiente="ambiente"
+    :url="urlAtual"
+    @close="guiaInstalacao = false"
+  />
 
   <Toast />
 </template>

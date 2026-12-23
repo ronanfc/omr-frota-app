@@ -6,10 +6,19 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
+    <link rel="apple-touch-icon" sizes="180x180" type="image/png" href="/apple-touch-icon.png?v=2" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
     <meta name="theme-color" content="#0b1120" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="OMR Frota" />
+    <meta name="application-name" content="OMR Frota" />
     <meta name="description" content="Lançamento diário da frota da OMR Construções." />
     <script>
       ;(function () {
+        var escuro = false
+
         try {
           var chave = 'omr-frota:tema'
           var modo = localStorage.getItem(chave)
@@ -18,41 +27,48 @@
             modo = 'sistema'
           }
 
-          var escuro =
+          escuro =
             modo === 'escuro' ||
             (modo === 'sistema' &&
               typeof window.matchMedia === 'function' &&
               window.matchMedia('(prefers-color-scheme: dark)').matches)
-
-          var tema = escuro ? 'dark' : 'light'
-          document.documentElement.setAttribute('data-theme', tema)
-          document.documentElement.style.colorScheme = tema
-
-          var meta = document.querySelector('meta[name="theme-color"]')
-
-          if (meta) {
-            meta.setAttribute('content', escuro ? '#0b1120' : '#f6f7f9')
-          }
         } catch (erro) {
-          var prefereEscuro =
+          escuro =
             typeof window.matchMedia === 'function' &&
             window.matchMedia('(prefers-color-scheme: dark)').matches
-          var temaPadrao = prefereEscuro ? 'dark' : 'light'
-          document.documentElement.setAttribute('data-theme', temaPadrao)
-          document.documentElement.style.colorScheme = temaPadrao
-          var metaPadrao = document.querySelector('meta[name="theme-color"]')
-
-          if (metaPadrao) {
-            metaPadrao.setAttribute(
-              'content',
-              prefereEscuro ? '#0b1120' : '#f6f7f9',
-            )
-          }
         }
+
+        var tema = escuro ? 'dark' : 'light'
+        document.documentElement.setAttribute('data-theme', tema)
+        document.documentElement.style.colorScheme = tema
+
+        var meta = document.querySelector('meta[name="theme-color"]')
+
+        if (meta) {
+          meta.setAttribute('content', escuro ? '#0b1120' : '#f6f7f9')
+        }
+
+        var nome = escuro ? 'omr-logo-clara' : 'omr-logo-escura'
+        var baseLogo = '/brand/' + nome
+        var logo = document.createElement('link')
+        logo.rel = 'preload'
+        logo.as = 'image'
+        logo.type = 'image/webp'
+        logo.setAttribute('fetchpriority', 'high')
+        logo.setAttribute(
+          'imagesrcset',
+          baseLogo +
+            '-180.webp 180w, ' +
+            baseLogo +
+            '-360.webp 360w, ' +
+            baseLogo +
+            '-480.webp 480w',
+        )
+        logo.setAttribute('imagesizes', '162px')
+        logo.href = baseLogo + '-360.webp'
+        document.head.appendChild(logo)
       })()
     </script>
-    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
     <title>OMR Frota</title>
   </head>
   <body>

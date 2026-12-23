@@ -318,11 +318,31 @@ async function aoFecharRegistro(): Promise<void> {
 function escolherFotoEquipamento(evento: Event): void {
   const input = evento.target as HTMLInputElement
   fotoEquipamento.value = input.files?.[0] ?? null
+  input.value = ''
+}
+
+function removerFotoEquipamento(): void {
+  fotoEquipamento.value = null
+}
+
+function removerFotoVisor(): void {
+  if (fotoVisorUrl.value) {
+    URL.revokeObjectURL(fotoVisorUrl.value)
+    fotoVisorUrl.value = null
+  }
+
+  fotoVisor.value = null
+  fotoVisorComprimida.value = null
+  origemHorimetro.value = 'manual'
+  mensagemVisor.value = null
+  lendoVisor.value = false
+  leituraOcr += 1
 }
 
 async function prepararFotoVisor(evento: Event): Promise<void> {
   const input = evento.target as HTMLInputElement
   const arquivo = input.files?.[0] ?? null
+  input.value = ''
 
   if (fotoVisorUrl.value) {
     URL.revokeObjectURL(fotoVisorUrl.value)
@@ -480,10 +500,7 @@ async function enviar(): Promise<void> {
 
     Object.assign(campos, estadoInicial())
     fotoEquipamento.value = null
-    fotoVisor.value = null
-    fotoVisorComprimida.value = null
-    origemHorimetro.value = 'manual'
-    mensagemVisor.value = null
+    removerFotoVisor()
     equipamentoTravado.value = null
     etapa.value = 'scanner'
     emit('saved')
@@ -504,8 +521,7 @@ async function enviar(): Promise<void> {
 function cancelar(): void {
   Object.assign(campos, estadoInicial())
   fotoEquipamento.value = null
-  fotoVisor.value = null
-  fotoVisorComprimida.value = null
+  removerFotoVisor()
   equipamentoTravado.value = null
   registroAberto.value = null
   erro.value = null
@@ -530,6 +546,11 @@ function cancelar(): void {
   />
 
   <section class="tela tela-novo">
+    <p v-if="!online" class="aviso aviso-offline">
+      Sem conexão. O registro será guardado no aparelho e enviado quando a
+      internet voltar. A foto do visor fica guardada; digite o horímetro.
+    </p>
+
     <template v-if="etapa === 'aberto' && registroAberto">
       <h1>Registro aberto</h1>
       <p class="dica">
@@ -655,23 +676,46 @@ function cancelar(): void {
         <div class="cartao bloco-horimetro">
           <strong>Horímetro de abertura</strong>
 
-          <label class="campo">
+          <div class="campo">
             <span>Foto de close do visor</span>
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              @change="prepararFotoVisor"
-            />
-            <img
-              v-if="fotoVisorUrl"
-              class="foto-preview"
-              :src="fotoVisorUrl"
-              alt="Prévia do visor de abertura"
-            />
+            <div class="foto-upload" :class="{ 'com-foto': fotoVisorUrl }">
+              <img
+                v-if="fotoVisorUrl"
+                class="foto-preview"
+                :src="fotoVisorUrl"
+                alt="Prévia do visor de abertura"
+              />
+              <div class="foto-upload-acoes">
+                <label class="botao botao-secundario botao-arquivo acao-camera">
+                  Tirar foto
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    @change="prepararFotoVisor"
+                  />
+                </label>
+                <label class="botao botao-secundario botao-arquivo">
+                  {{ fotoVisorUrl ? 'Trocar foto' : 'Escolher foto' }}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    @change="prepararFotoVisor"
+                  />
+                </label>
+                <button
+                  v-if="fotoVisorUrl"
+                  type="button"
+                  class="link-botao"
+                  @click="removerFotoVisor"
+                >
+                  Remover foto
+                </button>
+              </div>
+            </div>
             <small v-if="lendoVisor" class="dica">Lendo o visor…</small>
             <small v-else-if="mensagemVisor" class="dica">{{ mensagemVisor }}</small>
-          </label>
+          </div>
 
           <label class="campo">
             <span>Valor do horímetro</span>
@@ -763,30 +807,40 @@ function cancelar(): void {
 
         <div class="campo">
           <span>Foto do equipamento (opcional)</span>
-          <div class="foto-campo">
+          <div class="foto-upload" :class="{ 'com-foto': fotoEquipamentoUrl }">
             <img
               v-if="fotoEquipamentoUrl"
               class="foto-preview"
               :src="fotoEquipamentoUrl"
               alt="Prévia da foto do equipamento"
             />
-            <label class="botao botao-secundario botao-arquivo">
-              {{ fotoEquipamento ? 'Trocar foto' : 'Tirar ou escolher foto' }}
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                @change="escolherFotoEquipamento"
-              />
-            </label>
-            <button
-              v-if="fotoEquipamento"
-              type="button"
-              class="link-botao"
-              @click="fotoEquipamento = null"
-            >
-              Remover foto
-            </button>
+            <div class="foto-upload-acoes">
+              <label class="botao botao-secundario botao-arquivo acao-camera">
+                Tirar foto
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  @change="escolherFotoEquipamento"
+                />
+              </label>
+              <label class="botao botao-secundario botao-arquivo">
+                {{ fotoEquipamento ? 'Trocar foto' : 'Escolher foto' }}
+                <input
+                  type="file"
+                  accept="image/*"
+                  @change="escolherFotoEquipamento"
+                />
+              </label>
+              <button
+                v-if="fotoEquipamento"
+                type="button"
+                class="link-botao"
+                @click="removerFotoEquipamento"
+              >
+                Remover foto
+              </button>
+            </div>
           </div>
         </div>
 

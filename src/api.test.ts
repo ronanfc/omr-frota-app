@@ -5,6 +5,7 @@ import {
   createRecord,
   ocrHourMeter,
   setApiToken,
+  verifyPassword,
 } from './api'
 import type { QueuedRecord } from './types'
 
@@ -49,9 +50,26 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 describe('API da frota', () => {
+  it('usa a URL absoluta configurada no build e mantém o token Bearer', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://omrconstrutora.localhost/api/v1/')
+    setApiToken('token-de-teste')
+    fetchMock.mockResolvedValue(resposta(200, { message: 'Senha confirmada.' }))
+
+    await verifyPassword('segredo')
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const headers = init.headers as Record<string, string>
+
+    expect(url).toBe(
+      'https://omrconstrutora.localhost/api/v1/me/verify-password',
+    )
+    expect(headers.Authorization).toBe('Bearer token-de-teste')
+  })
+
   it('lê o visor no endpoint de OCR', async () => {
     fetchMock.mockResolvedValue(
       resposta(200, { hour_meter: 481, raw_text: '00481', confidence: 90 }),
@@ -73,6 +91,26 @@ describe('API da frota', () => {
     fetchMock.mockResolvedValue(resposta(401, { message: 'Sessão expirada.' }))
 
     await expect(ocrHourMeter(blob())).rejects.toBeInstanceOf(ApiError)
+  })
+
+  it('verifica a senha da sessão sem pedir outro token', async () => {
+    fetchMock.mockResolvedValue(resposta(200, { message: 'Senha confirmada.' }))
+
+    await verifyPassword('segredo')
+
+    const [url, init] = fetchMock.mock.calls[0]!
+
+    expect(url).toBe('/api/v1/me/verify-password')
+    expect(init?.method).toBe('POST')
+    expect(init?.body).toBe(JSON.stringify({ password: 'segredo' }))
+  })
+
+  it('propaga 422 quando a senha guardada não confere', async () => {
+    fetchMock.mockResolvedValue(
+      resposta(422, { message: 'Senha atual incorreta.' }),
+    )
+
+    await expect(verifyPassword('errada')).rejects.toBeInstanceOf(ApiError)
   })
 
   it('envia a abertura com lifecycle open e as duas fotos', async () => {

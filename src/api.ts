@@ -196,6 +196,15 @@ export async function me(): Promise<User> {
   return requisicao<User>('/me')
 }
 
+/** Confere a senha da sessão atual sem criar outro token. */
+export async function verifyPassword(password: string): Promise<void> {
+  await requisicao<{ message: string }>('/me/verify-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  })
+}
+
 export async function updateProfileName(name: string): Promise<User> {
   return requisicao<User>('/me', {
     method: 'PATCH',

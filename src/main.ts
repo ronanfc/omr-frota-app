@@ -3,7 +3,12 @@ import { registerSW } from 'virtual:pwa-register'
 import App from './App.vue'
 import './styles.css'
 
-registerSW({ immediate: true })
+registerSW({
+  immediate: true,
+  onOfflineReady() {
+    window.dispatchEvent(new Event('pwa-offline-ready'))
+  },
+})
 
 // O evento só existe no Chrome/Android e precisa ser guardado para o botão
 // "Instalar" do app.

@@ -5,8 +5,9 @@ const props = withDefaults(
   defineProps<{
     tamanho?: number
     variante?: 'discreto' | 'login'
+    rotulo?: string
   }>(),
-  { tamanho: 34, variante: 'discreto' },
+  { tamanho: 34, variante: 'discreto', rotulo: 'Instalar aplicativo' },
 )
 
 const emit = defineEmits<{
@@ -22,8 +23,8 @@ const tamanhoIcone = computed(() => Math.max(16, Math.round(props.tamanho * 0.53
     class="botao-instalar"
     :class="`botao-instalar-${variante}`"
     :style="{ width: `${tamanho}px`, height: `${tamanho}px` }"
-    title="Instalar aplicativo"
-    aria-label="Instalar aplicativo"
+    :title="rotulo"
+    :aria-label="rotulo"
     @click="emit('click')"
   >
     <svg

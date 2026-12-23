@@ -67,9 +67,22 @@ function limparFoto(): void {
   }
 }
 
+function removerFoto(): void {
+  limparFoto()
+  foto.value = null
+  fotoComprimida.value = null
+  valor.value = ''
+  origem.value = 'manual'
+  erro.value = null
+  mensagem.value = null
+  lendo.value = false
+  leituraOcr += 1
+}
+
 async function escolherFoto(evento: Event): Promise<void> {
   const input = evento.target as HTMLInputElement
   const arquivo = input.files?.[0] ?? null
+  input.value = ''
 
   limparFoto()
   foto.value = arquivo
@@ -229,18 +242,51 @@ onBeforeUnmount(limparFoto)
         <strong>{{ formatarHorimetro(record.hour_meter) }} h</strong>
       </p>
 
-      <label class="campo">
+      <p v-if="!online" class="aviso aviso-offline">
+        Sem conexão. O encerramento fica guardado no aparelho e será enviado
+        quando a internet voltar; digite o horímetro.
+      </p>
+
+      <div class="campo">
         <span>Foto do visor de encerramento</span>
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          @change="escolherFoto"
-        />
-        <img v-if="fotoUrl" class="foto-preview" :src="fotoUrl" alt="Prévia do visor de encerramento" />
+        <div class="foto-upload" :class="{ 'com-foto': fotoUrl }">
+          <img
+            v-if="fotoUrl"
+            class="foto-preview"
+            :src="fotoUrl"
+            alt="Prévia do visor de encerramento"
+          />
+          <div class="foto-upload-acoes">
+            <label class="botao botao-secundario botao-arquivo acao-camera">
+              Tirar foto
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                @change="escolherFoto"
+              />
+            </label>
+            <label class="botao botao-secundario botao-arquivo">
+              {{ fotoUrl ? 'Trocar foto' : 'Escolher foto' }}
+              <input
+                type="file"
+                accept="image/*"
+                @change="escolherFoto"
+              />
+            </label>
+            <button
+              v-if="fotoUrl"
+              type="button"
+              class="link-botao"
+              @click="removerFoto"
+            >
+              Remover foto
+            </button>
+          </div>
+        </div>
         <small v-if="lendo" class="dica">Lendo o visor…</small>
         <small v-else-if="mensagem" class="dica">{{ mensagem }}</small>
-      </label>
+      </div>
 
       <label class="campo">
         <span>Horímetro de encerramento</span>

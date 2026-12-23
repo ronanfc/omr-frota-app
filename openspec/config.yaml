@@ -16,13 +16,18 @@ context: |
     O app consome a API versionada em /api/v1 definida no store
     ../omr-site/openspec. Mudança de contrato exige mudança nos dois
     stores, cada uma no seu.
-    O app é publicado em /frota/ da mesma instância do site, pelo build em
-    ../omr-site/public/frota/. Mesma origem significa sem CORS e sem
-    domínio embutido no bundle.
-    A API é consumida na própria origem em que o app é servido (/frota/
-    consome /api/v1). O endereço do servidor é configuração do sistema
-    (deploy), não um campo de tela; nenhum domínio literal no código ou no
-    build.
+    O app é publicado na raiz de um subdomínio próprio: em produção
+    frota.<dominio-do-site> e em desenvolvimento
+    https://frota.omrconstrutora.localhost. O site/API fica no domínio
+    principal (https://omrconstrutora.localhost no local).
+    O build sai em frota-app/dist/. No local o Nginx local serve dist/ na
+    porta 443; em produção o artefato é enviado para a pasta do subdomínio
+    na HostGator compartilhada (sem Node no servidor).
+    A base da API vem de VITE_API_BASE_URL no momento do build (padrão
+    /api/v1 apenas para o proxy do Vite dev). O endereço é configuração de
+    deploy, não campo de tela; nenhum domínio de produção literal no
+    repositório. A API aceita CORS somente da origem configurada em PWA_URL
+    no site; o app usa Authorization: Bearer, sem cookies.
 
   Stack (validada contra as versões reais no registro npm):
     vue 3.5.47
@@ -53,6 +58,16 @@ context: |
   Ambiente: os containers são orquestrados pelo compose.yaml da raiz
   /home/ronan/omr. Todo comando parte de /home/ronan/omr e passa pelo Compose:
   `docker compose exec pwa <comando>`. A máquina precisa apenas de Docker.
+  O servidor de desenvolvimento do Vite roda em HTTPS na porta 5174
+  (https://frota.omrconstrutora.localhost:5174/), com o certificado de certs/
+  gerado por bin/gerar-certificados.sh, e encaminha /api para https://nginx
+  confiando na CA local via NODE_EXTRA_CA_CERTS. A instalação e o offline são
+  testados pelo build em frota-app/dist/ servido pelo Nginx local em
+  https://frota.omrconstrutora.localhost (porta 443), com a CA local instalada.
+  O build local usa VITE_API_BASE_URL=https://omrconstrutora.localhost/api/v1 e
+  o site local define PWA_URL=https://frota.omrconstrutora.localhost. Em
+  celulares da rede local, *.localhost aponta para o próprio aparelho: testes
+  em aparelho físico usam o subdomínio publicado.
 
   Idioma: português do Brasil em interface, conteúdo e mensagens. Os artefatos
   de planejamento são em português, exceto os marcadores estruturais do schema

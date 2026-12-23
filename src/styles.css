@@ -123,17 +123,23 @@ p {
 /* ---------- estrutura ---------- */
 
 .app {
-  min-height: 100dvh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
 .conteudo {
   flex: 1;
+  min-height: 0;
   width: 100%;
   max-width: 620px;
   margin: 0 auto;
   padding: 16px 16px 96px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
 }
 
 .conteudo.sem-barra {
@@ -156,14 +162,18 @@ p {
 /* ---------- topo ---------- */
 
 .topo {
-  position: sticky;
-  top: 0;
+  flex: none;
+  position: relative;
   z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
+  padding: calc(10px + env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    10px
+    max(16px, env(safe-area-inset-left));
   background: var(--topo-fundo);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--borda);
 }
@@ -180,20 +190,9 @@ p {
 .marca-logo {
   width: auto;
   height: var(--marca-tamanho, 32px);
+  aspect-ratio: 480 / 154;
   object-fit: contain;
   flex: none;
-}
-
-.marca-logo-clara {
-  display: none;
-}
-
-:root[data-theme='dark'] .marca-logo-escura {
-  display: none;
-}
-
-:root[data-theme='dark'] .marca-logo-clara {
-  display: inline-block;
 }
 
 .marca-frota {
@@ -950,6 +949,57 @@ p {
   object-fit: cover;
   border-radius: 12px;
   border: 1px solid var(--borda);
+}
+
+.foto-upload {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px dashed var(--borda);
+  border-radius: 12px;
+  background: var(--fundo-2);
+}
+
+.foto-upload.com-foto {
+  border-style: solid;
+}
+
+.foto-upload .foto-preview {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 240px;
+  margin: 0 auto;
+  object-fit: contain;
+  background: var(--fundo);
+}
+
+.foto-upload-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.foto-upload-acoes .botao {
+  flex: 1 1 140px;
+}
+
+.acao-camera {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .acao-camera {
+    display: inline-flex;
+  }
+}
+
+.botao-arquivo:focus-within {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
 }
 
 /* ---------- perfil ---------- */

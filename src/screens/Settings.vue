@@ -7,6 +7,7 @@ import {
   validarArquivoImagem,
 } from '../avatar'
 import Avatar from '../components/Avatar.vue'
+import { dataBr } from '../constants'
 import { sairDaConta } from '../logout'
 import { estaOnline, salvarNome, validarNome } from '../profile'
 import { saveAvatarCache, saveUser } from '../settings'
@@ -18,10 +19,14 @@ const props = defineProps<{
   pendingCount?: number
   online?: boolean
   syncing?: boolean
+  installable?: boolean
+  offlineReady?: boolean
+  equipmentsCachedAt?: string | null
 }>()
 
 const emit = defineEmits<{
   sync: []
+  install: []
   userUpdated: [user: User]
   loggedOut: []
   back: []
@@ -243,6 +248,33 @@ async function sair(): Promise<void> {
         </div>
       </div>
     </form>
+
+    <div class="cartao formulario">
+      <h2>Aplicativo</h2>
+      <p class="dica">
+        Instale o app na tela de início para abrir mais rápido e usar sem
+        conexão.
+      </p>
+      <p class="dica" role="status">
+        <strong>Modo offline:</strong>
+        {{
+          offlineReady
+            ? 'pronto — o app abre e registra sem internet neste aparelho.'
+            : 'abra o app uma vez com internet para guardar os arquivos neste aparelho.'
+        }}
+      </p>
+      <p v-if="equipmentsCachedAt" class="dica">
+        Lista de equipamentos guardada em {{ dataBr(equipmentsCachedAt) }}.
+      </p>
+      <button
+        v-if="installable"
+        type="button"
+        class="botao botao-secundario"
+        @click="emit('install')"
+      >
+        Instalar aplicativo
+      </button>
+    </div>
 
     <div class="cartao formulario">
       <h2>Sincronização</h2>

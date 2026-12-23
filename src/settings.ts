@@ -12,12 +12,19 @@ const USER = 'user'
 const DEVICE_NAME = 'device_name'
 
 /**
- * A API é consumida na própria origem em que o app foi servido. O endereço
- * do servidor é configuração do sistema (deploy), não um campo de tela; por
- * isso nunca há domínio literal no bundle.
+ * A API pode ficar na mesma origem (desenvolvimento com proxy) ou em outra
+ * origem, configurada no build por `VITE_API_BASE_URL`. O endereço do
+ * servidor é configuração do sistema (deploy), não um campo de tela; por
+ * isso não há domínio de produção literal no repositório.
  */
 export function apiBaseUrl(): string {
-  return '/api/v1'
+  const configurada = import.meta.env.VITE_API_BASE_URL?.trim()
+
+  if (!configurada) {
+    return '/api/v1'
+  }
+
+  return configurada.replace(/\/+$/, '')
 }
 
 export async function getSetting<T = unknown>(
@@ -58,7 +65,7 @@ export async function saveSession({
   token,
   user,
 }: {
-  token?: string
+  token?: string | null
   user?: User
 }): Promise<void> {
   if (token !== undefined) {
