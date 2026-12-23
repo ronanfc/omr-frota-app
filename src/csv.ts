@@ -7,16 +7,19 @@ const CABECALHO = [
   'Operador',
   'Horímetro',
   'Origem do horímetro',
+  'Necessita de abastecimento (abertura)',
+  'Abastecimento (abertura) (L)',
   'Estado',
   'Encerrado em',
   'Horímetro de encerramento',
   'Origem do encerramento',
+  'Necessita de abastecimento (encerramento)',
+  'Abastecimento (encerramento) (L)',
   'Situação',
   'Início da parada',
   'Motivo da parada',
   'Previsão de retorno',
   'Local/obra',
-  'Abastecimento (L)',
   'Observações',
   'Aviso de cache',
   'Sincronização',
@@ -58,6 +61,18 @@ function rotuloOrigem(origem?: string | null): string {
 
   if (origem === 'manual') {
     return 'Manual'
+  }
+
+  return ''
+}
+
+function rotuloResposta(valor?: boolean | null): string {
+  if (valor === true) {
+    return 'Sim'
+  }
+
+  if (valor === false) {
+    return 'Não'
   }
 
   return ''
@@ -109,16 +124,19 @@ export function recordsToCsv(
         registro.operator_name ?? '',
         numeroBr(registro.hour_meter),
         rotuloOrigem(registro.hour_meter_source),
+        rotuloResposta(registro.needs_refueling),
+        numeroBr(registro.fuel_liters),
         registro.closed_on ? 'Encerrado' : 'Aberto',
         encerradoEm(registro),
         numeroBr(registro.closing_hour_meter),
         rotuloOrigem(registro.closing_hour_meter_source),
+        rotuloResposta(registro.closing_needs_refueling),
+        numeroBr(registro.closing_fuel_liters),
         registro.status_label ?? registro.status ?? '',
         inicioParada,
         registro.stop_reason_label ?? '',
         registro.return_forecast_at ? dataBr(registro.return_forecast_at) : '',
         registro.location ?? '',
-        numeroBr(registro.fuel_liters),
         registro.notes ?? '',
         registro.cache_warning ?? '',
         rotuloSincronizacao(registro.sync_status),

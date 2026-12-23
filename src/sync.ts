@@ -1,4 +1,4 @@
-import { closeRecord, createRecord } from './api'
+import { closeRecord, createRecord, ehContaInativa } from './api'
 import { buildCacheWarning } from './cacheWarning'
 import { loadEquipments, updateCachedEquipmentHourMeter } from './equipments'
 import {
@@ -49,6 +49,21 @@ function mensagemDoErro(erro: unknown): string | undefined {
   return undefined
 }
 
+function ehErroContaInativa(erro: unknown): boolean {
+  if (
+    erro &&
+    typeof erro === 'object' &&
+    'accountInactive' in erro &&
+    (erro as { accountInactive?: unknown }).accountInactive === true
+  ) {
+    return true
+  }
+
+  const status = statusDoErro(erro)
+
+  return status !== undefined && ehContaInativa(status, mensagemDoErro(erro))
+}
+
 /**
  * Envia, em sequência, somente os registros do usuário autenticado. A
  * criação e o encerramento são etapas distintas: se o registro já existe no
@@ -77,6 +92,7 @@ export async function syncPending({
     const pendentes = await listPendingForUser(userId)
     let sent = 0
     let failed = 0
+    let accountInactive = false
 
     // Antes de enviar, atualiza a lista e anota os registros que vieram de
     // um cache desatualizado. Se a busca falhar, o envio continua sem aviso.
@@ -93,6 +109,15 @@ export async function syncPending({
           }
         }
       } catch (erro) {
+        if (ehErroContaInativa(erro)) {
+          return {
+            sent: 0,
+            failed: 0,
+            remaining: pendentes.length,
+            accountInactive: true,
+          }
+        }
+
         if (statusDoErro(erro) === 401) {
           return { sent: 0, failed: 0, remaining: pendentes.length }
         }
@@ -119,6 +144,12 @@ export async function syncPending({
           sent += 1
         }
       } catch (erro) {
+        if (ehErroContaInativa(erro)) {
+          accountInactive = true
+
+          break
+        }
+
         if (statusDoErro(erro) === 401) {
           break
         }
@@ -137,7 +168,12 @@ export async function syncPending({
 
     const restantes = await listPendingForUser(userId)
 
-    return { sent, failed, remaining: restantes.length }
+    return {
+      sent,
+      failed,
+      remaining: restantes.length,
+      ...(accountInactive ? { accountInactive: true } : {}),
+    }
   })()
 
   try {
@@ -147,33 +183,4 @@ export async function syncPending({
   }
 }
 
-/**
- * Dispara a sincronização quando a conexão volta. Retorna a função para
- * remover o ouvinte.
- */
-export function startAutoSync({
-  getUserId,
-  onSynced,
-}: {
-  getUserId?: () => number | null
-  onSynced?: (resultado: SyncResult) => void
-} = {}): () => void {
-  if (typeof window === 'undefined') {
-    return () => {}
-  }
 
-  const aoVoltarOnline = async (): Promise<void> => {
-    const userId = getUserId?.()
-
-    if (!userId) {
-      return
-    }
-
-    const resultado = await syncPending({ userId, online: true })
-    onSynced?.(resultado)
-  }
-
-  window.addEventListener('online', aoVoltarOnline)
-
-  return () => window.removeEventListener('online', aoVoltarOnline)
-}

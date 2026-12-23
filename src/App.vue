@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { login, me, setApiToken, setUnauthorizedHandler, verifyPassword } from './api'
+import { startAutoSync } from './autoSync'
 import Avatar from './components/Avatar.vue'
 import BotaoInstalar from './components/BotaoInstalar.vue'
+import ContaInativaModal from './components/ContaInativaModal.vue'
 import InstallGuide from './components/InstallGuide.vue'
 import MarcaOmr from './components/MarcaOmr.vue'
 import Toast from './components/Toast.vue'
@@ -68,6 +70,7 @@ const avatarRef = ref<HTMLButtonElement | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
 const avisoLogin = ref<string | null>(null)
 const revalidando = ref(false)
+const contaInativa = ref(false)
 
 const ambiente = detectarAmbiente()
 const jaInstalado = ref(ambiente.instalado)
@@ -118,6 +121,7 @@ async function entrarComCredenciais(credenciais: Credenciais): Promise<void> {
   }
 
   sessao.value = data
+  contaInativa.value = false
   avisoLogin.value = null
 }
 
@@ -136,6 +140,14 @@ async function encerrarSessaoInvalida({
   tela.value = 'home'
   menuAberto.value = false
   avisoLogin.value = mensagem
+}
+
+async function confirmarContaInativa(): Promise<void> {
+  contaInativa.value = false
+  await encerrarSessaoInvalida({
+    limpar: true,
+    mensagem: 'Usuário não está mais ativo. Procure o administrador.',
+  })
 }
 
 /**
@@ -179,6 +191,15 @@ async function revalidarSessaoOnline(): Promise<void> {
         avisoLogin.value = null
       } catch (falha) {
         const status = (falha as { status?: number })?.status
+        const inativa =
+          (falha as { accountInactive?: boolean })?.accountInactive === true ||
+          contaInativa.value
+
+        if (inativa) {
+          contaInativa.value = true
+
+          return
+        }
 
         if (status === 401) {
           await encerrarSessaoInvalida({
@@ -199,6 +220,12 @@ async function revalidarSessaoOnline(): Promise<void> {
       await entrarComCredenciais(credenciais)
     } catch (falha) {
       const status = (falha as { status?: number })?.status
+
+      if ((falha as { accountInactive?: boolean })?.accountInactive === true) {
+        contaInativa.value = true
+
+        return
+      }
 
       if (status === 401 || status === 422 || status === 403) {
         await encerrarSessaoInvalida()
@@ -231,7 +258,7 @@ function marcarOfflinePronto(avisar: boolean): void {
  * persistente para o navegador não apagar a fila e as fotos.
  */
 async function prepararOffline(): Promise<void> {
-  if (!sessao.value?.token || !online.value) {
+  if (!sessao.value?.token || !online.value || contaInativa.value) {
     return
   }
 
@@ -249,7 +276,7 @@ async function atualizarPendentes(): Promise<void> {
 }
 
 async function sincronizar({ silencioso = false } = {}): Promise<void> {
-  if (!sessao.value?.user?.id || !sessao.value.token) {
+  if (!sessao.value?.user?.id || !sessao.value.token || contaInativa.value) {
     return
   }
 
@@ -261,12 +288,29 @@ async function sincronizar({ silencioso = false } = {}): Promise<void> {
       online: online.value,
     })
 
+    if (resultado.accountInactive) {
+      contaInativa.value = true
+      atualizacao.value += 1
+
+      return
+    }
+
     if (!silencioso) {
       mostrarToast(
         resultado.remaining > 0
           ? `${resultado.sent} enviado(s), ${resultado.remaining} pendente(s).`
           : `${resultado.sent} registro(s) enviado(s).`,
         { tipo: resultado.remaining > 0 ? 'info' : 'sucesso' },
+      )
+    } else if (resultado.sent > 0) {
+      mostrarToast(
+        resultado.remaining > 0
+          ? `${resultado.sent} enviado(s) automaticamente, ${resultado.remaining} pendente(s).`
+          : `${resultado.sent} registro(s) enviado(s) automaticamente.`,
+        {
+          tipo: resultado.remaining > 0 ? 'info' : 'sucesso',
+          duracao: 4000,
+        },
       )
     }
 
@@ -292,9 +336,9 @@ watch(
 )
 
 watch(
-  () => [sessao.value?.token, online.value, revalidando.value] as const,
-  ([token, conectado, validando]) => {
-    if (token && conectado && !validando) {
+  () => [sessao.value?.token, online.value, contaInativa.value] as const,
+  ([token, conectado, inativa]) => {
+    if (token && conectado && !inativa) {
       sincronizar({ silencioso: true })
     }
   },
@@ -407,7 +451,13 @@ const fecharComEscape = (evento: KeyboardEvent): void => {
 }
 
 onMounted(() => {
-  setUnauthorizedHandler(async () => {
+  setUnauthorizedHandler(async (erro) => {
+    if (erro.accountInactive) {
+      contaInativa.value = true
+
+      return
+    }
+
     await clearSession()
     setApiToken(null)
     sessao.value = null
@@ -458,6 +508,21 @@ onMounted(() => {
   })
 
   limparOuvintes.push(
+    startAutoSync({
+      podeSincronizar: () =>
+        !contaInativa.value &&
+        Boolean(sessao.value?.user?.id && sessao.value.token),
+      estaOnline: () => online.value,
+      temPendencias: async () => {
+        const userId = sessao.value?.user?.id
+
+        return userId ? (await countPendingForUser(userId)) > 0 : false
+      },
+      sincronizar: () => sincronizar({ silencioso: true }),
+    }),
+  )
+
+  limparOuvintes.push(
     observarPreferenciaSistema(() => {
       if (modoTema.value === 'sistema') {
         aplicarModoTema('sistema')
@@ -491,6 +556,7 @@ onBeforeUnmount(() => {
 function entrar(novaSessao: Session): void {
   setApiToken(novaSessao.token)
   sessao.value = novaSessao
+  contaInativa.value = false
   tela.value = 'home'
   menuAberto.value = false
   avisoLogin.value = null
@@ -797,4 +863,6 @@ async function instalar(): Promise<void> {
   />
 
   <Toast />
+
+  <ContaInativaModal v-if="contaInativa" @close="confirmarContaInativa" />
 </template>

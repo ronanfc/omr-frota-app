@@ -19,8 +19,12 @@ export interface AberturaFormulario {
   stop_reason: string
   return_forecast_at: string
   location: string
-  fuel_liters: string
   notes: string
+}
+
+export interface AbastecimentoAbertura {
+  needs_refueling: boolean | null
+  fuel_liters: number | null
 }
 
 export interface MontarAberturaInput {
@@ -28,10 +32,18 @@ export interface MontarAberturaInput {
   equipamento: Equipment | null
   campos: AberturaFormulario
   precisaParada: boolean
+  abastecimento: AbastecimentoAbertura | null
   fotoEquipamento: Blob | null
   fotoVisor: Blob | null
   origemHorimetro: PhotoSource
   equipmentsCachedAt: string | null
+}
+
+export interface ValidarAberturaInput {
+  equipamento: Equipment | null
+  campos: AberturaFormulario
+  precisaParada: boolean
+  fotoVisor: Blob | null
 }
 
 export type ResultadoAbertura =
@@ -40,6 +52,39 @@ export type ResultadoAbertura =
 
 export function nomeDoOperador(user: Pick<User, 'name'>): string {
   return String(user.name ?? '').trim()
+}
+
+/** Valida o formulário antes de abrir a pergunta de abastecimento. */
+export function validarAbertura({
+  equipamento,
+  campos,
+  precisaParada,
+  fotoVisor,
+}: ValidarAberturaInput): string | null {
+  if (!equipamento) {
+    return 'Escolha o equipamento.'
+  }
+
+  if (!campos.recorded_on || !campos.recorded_at) {
+    return 'Informe a data e o horário de abertura.'
+  }
+
+  if (parseHourMeter(campos.hour_meter) === null) {
+    return 'Informe o horímetro de abertura.'
+  }
+
+  if (!fotoVisor) {
+    return 'Anexe a foto do visor do horímetro de abertura.'
+  }
+
+  if (
+    precisaParada &&
+    (!campos.stop_started_on || !campos.stop_started_at || !campos.stop_reason)
+  ) {
+    return 'Preencha a data, a hora e o motivo da parada.'
+  }
+
+  return null
 }
 
 /**
@@ -51,44 +96,42 @@ export function montarAbertura({
   equipamento,
   campos,
   precisaParada,
+  abastecimento,
   fotoEquipamento,
   fotoVisor,
   origemHorimetro,
   equipmentsCachedAt,
 }: MontarAberturaInput): ResultadoAbertura {
-  if (!equipamento) {
-    return { ok: false, erro: 'Escolha o equipamento.' }
+  const erro = validarAbertura({
+    equipamento,
+    campos,
+    precisaParada,
+    fotoVisor,
+  })
+
+  if (erro) {
+    return { ok: false, erro }
   }
 
-  if (!campos.recorded_on || !campos.recorded_at) {
-    return { ok: false, erro: 'Informe a data e o horário de abertura.' }
-  }
-
-  const horimetro = parseHourMeter(campos.hour_meter)
-
-  if (horimetro === null) {
-    return { ok: false, erro: 'Informe o horímetro de abertura.' }
-  }
-
-  if (!fotoVisor) {
-    return {
-      ok: false,
-      erro: 'Anexe a foto do visor do horímetro de abertura.',
-    }
+  if (!abastecimento || typeof abastecimento.needs_refueling !== 'boolean') {
+    return { ok: false, erro: 'Responda se necessita de abastecimento.' }
   }
 
   if (
-    precisaParada &&
-    (!campos.stop_started_on || !campos.stop_started_at || !campos.stop_reason)
+    abastecimento.fuel_liters !== null &&
+    (!Number.isFinite(abastecimento.fuel_liters) ||
+      abastecimento.fuel_liters < 0)
   ) {
-    return { ok: false, erro: 'Preencha a data, a hora e o motivo da parada.' }
+    return { ok: false, erro: 'Informe uma quantidade de litros válida.' }
   }
+
+  const horimetro = parseHourMeter(campos.hour_meter) as number
 
   return {
     ok: true,
     dados: {
-      equipment_id: equipamento.id,
-      equipment_code: equipamento.code,
+      equipment_id: equipamento!.id,
+      equipment_code: equipamento!.code,
       recorded_on: campos.recorded_on,
       recorded_at: campos.recorded_at,
       operator_name: nomeDoOperador(user),
@@ -102,13 +145,15 @@ export function montarAbertura({
           ? campos.return_forecast_at
           : null,
       location: campos.location.trim() || null,
-      fuel_liters:
-        campos.fuel_liters === '' ? null : Number(campos.fuel_liters),
+      needs_refueling: abastecimento.needs_refueling,
+      fuel_liters: abastecimento.needs_refueling
+        ? abastecimento.fuel_liters
+        : null,
       notes: campos.notes.trim() || null,
       photo_blob: fotoEquipamento,
       hour_meter_photo_blob: fotoVisor,
       hour_meter_source: origemHorimetro,
-      equipment_snapshot: snapshotEquipment(equipamento),
+      equipment_snapshot: snapshotEquipment(equipamento!),
       equipment_cache_at: equipmentsCachedAt,
     },
   }

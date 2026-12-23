@@ -196,6 +196,8 @@ export async function reconcileServerRecords(
       local.closed_on === servidor.closed_on &&
       local.closed_at === servidor.closed_at &&
       local.closing_hour_meter === servidor.closing_hour_meter &&
+      local.closing_needs_refueling === servidor.closing_needs_refueling &&
+      local.closing_fuel_liters === servidor.closing_fuel_liters &&
       local.hour_meter === servidor.hour_meter &&
       local.close_sync_status === 'synced'
 
@@ -218,6 +220,7 @@ export async function reconcileServerRecords(
       stop_reason_label: servidor.stop_reason_label ?? local.stop_reason_label,
       return_forecast_at: servidor.return_forecast_at ?? local.return_forecast_at,
       location: servidor.location ?? local.location,
+      needs_refueling: servidor.needs_refueling ?? local.needs_refueling,
       fuel_liters: servidor.fuel_liters ?? local.fuel_liters,
       notes: servidor.notes ?? local.notes,
       equipment: servidor.equipment ?? local.equipment,
@@ -226,6 +229,12 @@ export async function reconcileServerRecords(
       closed_at: servidor.closed_at,
       closing_hour_meter: servidor.closing_hour_meter,
       closing_hour_meter_source: servidor.closing_hour_meter_source,
+      closing_needs_refueling:
+        servidor.closing_needs_refueling ?? local.closing_needs_refueling,
+      closing_fuel_liters:
+        servidor.closing_fuel_liters !== undefined
+          ? servidor.closing_fuel_liters
+          : local.closing_fuel_liters,
       closing_hour_meter_photo_url: servidor.closing_hour_meter_photo_url,
       photo_url: servidor.photo_url ?? local.photo_url,
       equipment_photo_url: servidor.equipment_photo_url ?? local.equipment_photo_url,

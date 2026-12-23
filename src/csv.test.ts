@@ -14,6 +14,7 @@ const REGISTRO: OperationRecord = {
   status: 'em_operacao',
   status_label: 'Em operação',
   location: 'Obra Centro',
+  needs_refueling: true,
   fuel_liters: 10.25,
   notes: 'Tudo certo',
   sync_status: 'synced',
@@ -100,5 +101,29 @@ describe('CSV', () => {
     expect(csv).toContain('OCR')
     expect(csv).toContain('Manual')
     expect(csv).toContain('Lista desatualizada.')
+  })
+
+  it('exporta respostas e litros de abastecimento da abertura e do encerramento', () => {
+    const csv = recordsToCsv([
+      {
+        ...REGISTRO,
+        needs_refueling: false,
+        fuel_liters: null,
+        closed_on: '2026-12-09',
+        closed_at: '17:00',
+        closing_needs_refueling: true,
+        closing_fuel_liters: 8.5,
+      },
+    ])
+    const [cabecalho, linha] = csv
+      .replace('\uFEFF', '')
+      .split('\r\n')
+
+    expect(cabecalho).toContain('Necessita de abastecimento (abertura)')
+    expect(cabecalho).toContain('Abastecimento (abertura) (L)')
+    expect(cabecalho).toContain('Necessita de abastecimento (encerramento)')
+    expect(cabecalho).toContain('Abastecimento (encerramento) (L)')
+    expect(linha).toContain(';Não;;')
+    expect(linha).toContain(';Sim;8,5;')
   })
 })

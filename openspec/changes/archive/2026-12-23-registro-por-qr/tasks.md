@@ -59,13 +59,13 @@
 - [x] 7.1 Rodar a suíte completa: `docker compose exec pwa npm test`.
 - [x] 7.2 Rodar a checagem de tipos: `docker compose exec pwa npm run typecheck`.
 - [x] 7.3 Rodar o build do PWA: `docker compose exec pwa npm run build`.
-- [ ] 7.4 No aparelho, com a change do site aplicada e as etiquetas no formato `OMR-FROTA <8 hex> - <nome>`: ler o QR, conferir a ficha travada, usar “Escanear outro”, simular etiqueta danificada e confirmar o modo manual.
-- [ ] 7.5 No aparelho: ler um código que não está no cache com conexão, confirmar a atualização e a nova tentativa; repetir offline e confirmar o aviso e o modo manual.
-- [ ] 7.6 No aparelho: com conexão, fotografar o visor de abertura, confirmar o preenchimento do valor pelo OCR e editar o valor; sem conexão, confirmar que a foto é guardada, o OCR não é chamado e o campo abre para digitação com a mensagem.
-- [ ] 7.7 No aparelho: salvar sem a foto do visor de abertura e confirmar o bloqueio; salvar com a foto e confirmar que o registro fica aberto, com o `operator_name` do usuário logado e a foto do equipamento quando houver.
-- [ ] 7.8 No aparelho: abrir um registro aberto pelo histórico, preencher o encerramento com a foto do visor, o valor e a data/hora, confirmar que o registro fica encerrado e que a ação Encerrar desaparece.
-- [ ] 7.9 No aparelho: encerrar sem conexão, confirmar que o registro fica encerrado localmente e pendente; reconectar e confirmar o envio. Repetir o encerramento antes do primeiro sync e confirmar que o primeiro envio leva o registro completo já encerrado.
-- [ ] 7.10 No aparelho: simular reenvio do encerramento e confirmar que o servidor mantém um único encerramento; tentar editar ou reabrir um registro encerrado e confirmar que o app não oferece a ação.
-- [ ] 7.11 No aparelho: criar registro offline com a lista em cache, alterar/sair da lista no servidor, reconectar e confirmar o `cache_warning` no histórico, no CSV e no painel.
-- [ ] 7.12 Verificar no painel do site a foto do equipamento, a foto do visor de abertura, a foto e os dados de encerramento, a origem dos horímetros, o estado aberto/encerrado e o aviso de cache; confirmar que o painel não edita registro encerrado.
-- [ ] 7.13 No aparelho: abrir “Ver detalhes” em um registro encerrado e confirmar os dados de abertura/encerramento, as origens, as três fotos disponíveis e o tema claro/escuro; repetir em um registro aberto e confirmar o aviso de que o encerramento ainda não foi feito.
+- [x] 7.4 No aparelho, com a change do site aplicada e as etiquetas no formato `OMR-FROTA <8 hex> - <nome>`: ler o QR, conferir a ficha travada, usar “Escanear outro”, simular etiqueta danificada e confirmar o modo manual.
+- [x] 7.5 No aparelho: ler um código que não está no cache com conexão, confirmar a atualização e a nova tentativa; repetir offline e confirmar o aviso e o modo manual.
+- [x] 7.6 No aparelho: com conexão, fotografar o visor de abertura, confirmar o preenchimento do valor pelo OCR e editar o valor; sem conexão, confirmar que a foto é guardada, o OCR não é chamado e o campo abre para digitação com a mensagem.
+- [x] 7.7 No aparelho: salvar sem a foto do visor de abertura e confirmar o bloqueio; salvar com a foto e confirmar que o registro fica aberto, com o `operator_name` do usuário logado e a foto do equipamento quando houver.
+- [x] 7.8 No aparelho: abrir um registro aberto pelo histórico, preencher o encerramento com a foto do visor, o valor e a data/hora, confirmar que o registro fica encerrado e que a ação Encerrar desaparece.
+- [x] 7.9 No aparelho: encerrar sem conexão, confirmar que o registro fica encerrado localmente e pendente; reconectar e confirmar o envio. Repetir o encerramento antes do primeiro sync e confirmar que o primeiro envio leva o registro completo já encerrado.
+- [x] 7.10 No aparelho: simular reenvio do encerramento e confirmar que o servidor mantém um único encerramento; tentar editar ou reabrir um registro encerrado e confirmar que o app não oferece a ação.
+- [x] 7.11 No aparelho: criar registro offline com a lista em cache, alterar/sair da lista no servidor, reconectar e confirmar o `cache_warning` no histórico, no CSV e no painel.
+- [x] 7.12 Verificar no painel do site a foto do equipamento, a foto do visor de abertura, a foto e os dados de encerramento, a origem dos horímetros, o estado aberto/encerrado e o aviso de cache; confirmar que o painel não edita registro encerrado.
+- [x] 7.13 No aparelho: abrir “Ver detalhes” em um registro encerrado e confirmar os dados de abertura/encerramento, as origens, as três fotos disponíveis e o tema claro/escuro; repetir em um registro aberto e confirmar o aviso de que o encerramento ainda não foi feito.

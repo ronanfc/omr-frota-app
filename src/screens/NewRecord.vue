@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ocrHourMeter } from '../api'
 import { compressImage } from '../avatar'
 import { avisoHorimetroMenor } from '../cacheWarning'
+import type { RespostaAbastecimentoModal } from '../abastecimento'
 import CloseRecord from '../components/CloseRecord.vue'
+import PerguntaAbastecimentoModal from '../components/PerguntaAbastecimentoModal.vue'
 import QrScanner from '../components/QrScanner.vue'
 import {
   MOTIVOS_PARADA,
@@ -28,7 +30,7 @@ import {
   leituraMenorQue,
   parseHourMeter,
 } from '../hourMeter'
-import { montarAbertura } from '../newRecord'
+import { montarAbertura, validarAbertura } from '../newRecord'
 import {
   enqueueRecord,
   listRecordsForUser,
@@ -72,7 +74,6 @@ interface Formulario {
   stop_reason: string
   return_forecast_at: string
   location: string
-  fuel_liters: string
   notes: string
 }
 
@@ -88,7 +89,6 @@ function estadoInicial(): Formulario {
     stop_reason: '',
     return_forecast_at: '',
     location: '',
-    fuel_liters: '',
     notes: '',
   }
 }
@@ -104,6 +104,7 @@ const resultadoScan = ref<EquipmentScanResult | null>(null)
 const erroScan = ref<string | null>(null)
 const erro = ref<string | null>(null)
 const salvando = ref(false)
+const perguntaAbastecimento = ref(false)
 
 const campos = reactive<Formulario>(estadoInicial())
 
@@ -424,7 +425,42 @@ function digitarHorimetro(): void {
   }
 }
 
-async function enviar(): Promise<void> {
+function enviar(): void {
+  erro.value = null
+
+  if (salvando.value) {
+    return
+  }
+
+  const validacao = validarAbertura({
+    equipamento: equipamento.value,
+    campos,
+    precisaParada: precisaParada.value,
+    fotoVisor: fotoVisorComprimida.value,
+  })
+
+  if (validacao) {
+    erro.value = validacao
+    return
+  }
+
+  perguntaAbastecimento.value = true
+}
+
+function cancelarAbastecimento(): void {
+  perguntaAbastecimento.value = false
+}
+
+async function confirmarAbastecimento(
+  resposta: RespostaAbastecimentoModal,
+): Promise<void> {
+  perguntaAbastecimento.value = false
+  await salvarAbertura(resposta)
+}
+
+async function salvarAbertura(
+  resposta: RespostaAbastecimentoModal,
+): Promise<void> {
   erro.value = null
   salvando.value = true
 
@@ -444,6 +480,10 @@ async function enviar(): Promise<void> {
       equipamento: equipamento.value,
       campos,
       precisaParada: precisaParada.value,
+      abastecimento: {
+        needs_refueling: resposta.needsRefueling,
+        fuel_liters: resposta.fuelLiters,
+      },
       fotoEquipamento: equipamentoBlob,
       fotoVisor: fotoVisorComprimida.value,
       origemHorimetro: origemHorimetro.value,
@@ -519,6 +559,7 @@ async function enviar(): Promise<void> {
 }
 
 function cancelar(): void {
+  perguntaAbastecimento.value = false
   Object.assign(campos, estadoInicial())
   fotoEquipamento.value = null
   removerFotoVisor()
@@ -543,6 +584,14 @@ function cancelar(): void {
     :online="online"
     @closed="aoFecharRegistro"
     @cancel="fechando = null"
+  />
+
+  <PerguntaAbastecimentoModal
+    v-if="perguntaAbastecimento"
+    contexto="abertura"
+    confirmar-rotulo="Confirmar e abrir registro"
+    @confirmar="confirmarAbastecimento"
+    @cancelar="cancelarAbastecimento"
   />
 
   <section class="tela tela-novo">
@@ -787,17 +836,6 @@ function cancelar(): void {
         <label class="campo">
           <span>Local / obra</span>
           <input v-model="campos.location" type="text" />
-        </label>
-
-        <label class="campo">
-          <span>Abastecimento (litros)</span>
-          <input
-            v-model="campos.fuel_liters"
-            type="number"
-            inputmode="decimal"
-            step="0.01"
-            min="0"
-          />
         </label>
 
         <label class="campo">

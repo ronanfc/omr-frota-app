@@ -473,7 +473,8 @@ p {
   font-size: 0.9rem;
 }
 
-.campo > span {
+.campo > span,
+.campo > label {
   color: var(--texto-suave);
   font-weight: 600;
 }
@@ -505,6 +506,43 @@ p {
 
 .campo textarea {
   resize: vertical;
+}
+
+.campo-senha {
+  position: relative;
+  display: flex;
+}
+
+.campo-senha input {
+  padding-right: 48px;
+}
+
+.campo-senha-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0 10px 10px 0;
+  background: transparent;
+  color: var(--texto-suave);
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.campo-senha-toggle:hover,
+.campo-senha-toggle:focus-visible {
+  color: var(--texto);
+}
+
+.campo-senha-toggle:focus-visible {
+  outline: 2px solid var(--acento-texto);
+  outline-offset: -2px;
 }
 
 .linha-campos {
@@ -1093,19 +1131,33 @@ p {
 .modal-fundo {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: 100;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
   background: rgb(15 23 42 / 55%);
-  padding: 1rem;
+  padding: calc(0.75rem + env(safe-area-inset-top))
+    calc(0.75rem + env(safe-area-inset-right))
+    calc(0.75rem + env(safe-area-inset-bottom))
+    calc(0.75rem + env(safe-area-inset-left));
 }
 
 .modal-caixa {
   width: 100%;
   max-width: 30rem;
-  max-height: 90dvh;
+  max-height: calc(
+    100vh - 1.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+  );
+  max-height: calc(
+    100dvh - 1.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+  );
   overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--borda);
   border-radius: 1rem;
   background: var(--superficie, #fff);

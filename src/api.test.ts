@@ -3,8 +3,10 @@ import {
   ApiError,
   closeRecord,
   createRecord,
+  ehContaInativa,
   ocrHourMeter,
   setApiToken,
+  setUnauthorizedHandler,
   verifyPassword,
 } from './api'
 import type { QueuedRecord } from './types'
@@ -33,6 +35,7 @@ function registro(sobrescritas: Partial<QueuedRecord> = {}): QueuedRecord {
     operator_name: 'João',
     hour_meter: 100,
     status: 'em_operacao',
+    needs_refueling: true,
     sync_status: 'pending',
     close_sync_status: 'none',
     attempts: 0,
@@ -44,6 +47,7 @@ function registro(sobrescritas: Partial<QueuedRecord> = {}): QueuedRecord {
 
 beforeEach(() => {
   setApiToken(null)
+  setUnauthorizedHandler(null)
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockReset()
 })
@@ -186,5 +190,216 @@ describe('API da frota', () => {
   it('recusa encerrar registro sem id do servidor', async () => {
     await expect(closeRecord(registro())).rejects.toThrow(/sincronizado/i)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('envia a resposta de abertura Sim e os litros opcionais', async () => {
+    fetchMock.mockResolvedValue(resposta(201, { id: 13 }))
+
+    await createRecord(
+      registro({ needs_refueling: true, fuel_liters: 12.5 }),
+    )
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const corpo = init.body as FormData
+
+    expect(corpo.get('needs_refueling')).toBe('1')
+    expect(corpo.get('fuel_liters')).toBe('12.5')
+    expect(corpo.has('closing_needs_refueling')).toBe(false)
+  })
+
+  it('envia a resposta de abertura Não sem omitir o booleano nem inventar litros', async () => {
+    fetchMock.mockResolvedValue(resposta(201, { id: 14 }))
+
+    await createRecord(
+      registro({ needs_refueling: false, fuel_liters: null }),
+    )
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const corpo = init.body as FormData
+
+    expect(corpo.get('needs_refueling')).toBe('0')
+    expect(corpo.has('fuel_liters')).toBe(false)
+  })
+
+  it('envia as duas respostas de abastecimento na criação já encerrada', async () => {
+    fetchMock.mockResolvedValue(resposta(201, { id: 15 }))
+
+    await createRecord(
+      registro({
+        needs_refueling: false,
+        fuel_liters: null,
+        closed_on: '2026-12-09',
+        closed_at: '17:00',
+        closing_hour_meter: 150,
+        closing_hour_meter_source: 'manual',
+        closing_needs_refueling: true,
+        closing_fuel_liters: 8,
+        close_client_uuid: 'close-3',
+      }),
+    )
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const corpo = init.body as FormData
+
+    expect(corpo.get('lifecycle')).toBe('closed')
+    expect(corpo.get('needs_refueling')).toBe('0')
+    expect(corpo.has('fuel_liters')).toBe(false)
+    expect(corpo.get('closing_needs_refueling')).toBe('1')
+    expect(corpo.get('closing_fuel_liters')).toBe('8')
+  })
+
+  it('envia a resposta Não do encerramento no endpoint de close', async () => {
+    fetchMock.mockResolvedValue(resposta(200, { id: 16 }))
+
+    await closeRecord(
+      registro({
+        server_id: 16,
+        closed_on: '2026-12-09',
+        closed_at: '17:00',
+        closing_hour_meter: 150,
+        closing_hour_meter_source: 'manual',
+        closing_needs_refueling: false,
+        closing_fuel_liters: null,
+        close_client_uuid: 'close-4',
+      }),
+    )
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const corpo = init.body as FormData
+
+    expect(url).toBe('/api/v1/records/16/close')
+    expect(corpo.get('closing_needs_refueling')).toBe('0')
+    expect(corpo.has('closing_fuel_liters')).toBe(false)
+    expect(corpo.has('needs_refueling')).toBe(false)
+  })
+})
+
+describe('conta inativa', () => {
+  it('classifica conta desativada e não autenticado em 401 e 403', () => {
+    expect(
+      ehContaInativa(401, 'Conta desativada. Procure o administrador.'),
+    ).toBe(true)
+    expect(
+      ehContaInativa(403, 'Conta desativada. Procure o administrador.'),
+    ).toBe(true)
+    expect(ehContaInativa(401, 'Não autenticado.')).toBe(true)
+    expect(ehContaInativa(403, 'Não autenticado.')).toBe(true)
+
+    expect(ehContaInativa(401, 'Sua sessão expirou. Entre novamente.')).toBe(
+      false,
+    )
+    expect(
+      ehContaInativa(422, 'Conta desativada. Procure o administrador.'),
+    ).toBe(false)
+    expect(ehContaInativa(500, 'Não autenticado.')).toBe(false)
+    expect(ehContaInativa(0, 'Sem conexão com o servidor.')).toBe(false)
+    expect(ehContaInativa(401, null)).toBe(false)
+  })
+
+  it('marca conta desativada no envio de registro e entrega o erro ao handler', async () => {
+    const handler = vi.fn()
+    setUnauthorizedHandler(handler)
+    setApiToken('token-antigo')
+    fetchMock.mockResolvedValue(
+      resposta(401, {
+        message: 'Conta desativada. Procure o administrador.',
+      }),
+    )
+
+    const erro = await createRecord(registro()).catch((falha) => falha)
+
+    expect(erro).toBeInstanceOf(ApiError)
+    expect(erro.status).toBe(401)
+    expect(erro.accountInactive).toBe(true)
+    expect(erro.message).toBe('Conta desativada. Procure o administrador.')
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(handler).toHaveBeenCalledWith(erro)
+  })
+
+  it('marca usuário removido (não autenticado) no envio de registro', async () => {
+    const handler = vi.fn()
+    setUnauthorizedHandler(handler)
+    setApiToken('token-antigo')
+    fetchMock.mockResolvedValue(resposta(401, { message: 'Não autenticado.' }))
+
+    const erro = await createRecord(registro()).catch((falha) => falha)
+
+    expect(erro).toBeInstanceOf(ApiError)
+    expect(erro.status).toBe(401)
+    expect(erro.accountInactive).toBe(true)
+    expect(erro.message).toBe('Não autenticado.')
+    expect(handler).toHaveBeenCalledWith(erro)
+  })
+
+  it('marca 403 de conta desativada no encerramento e avisa o handler', async () => {
+    const handler = vi.fn()
+    setUnauthorizedHandler(handler)
+    setApiToken('token-antigo')
+    fetchMock.mockResolvedValue(
+      resposta(403, {
+        message: 'Conta desativada. Procure o administrador.',
+      }),
+    )
+
+    const erro = await closeRecord(
+      registro({ server_id: 12, close_client_uuid: 'close-1' }),
+    ).catch((falha) => falha)
+
+    expect(erro).toBeInstanceOf(ApiError)
+    expect(erro.status).toBe(403)
+    expect(erro.accountInactive).toBe(true)
+    expect(handler).toHaveBeenCalledWith(erro)
+  })
+
+  it('não confunde 401 genérico com conta inativa, mas ainda avisa o handler', async () => {
+    const handler = vi.fn()
+    setUnauthorizedHandler(handler)
+    setApiToken('token-antigo')
+    fetchMock.mockResolvedValue(
+      resposta(401, { message: 'Sua sessão expirou. Entre novamente.' }),
+    )
+
+    const erro = await createRecord(registro()).catch((falha) => falha)
+
+    expect(erro).toBeInstanceOf(ApiError)
+    expect(erro.accountInactive).toBe(false)
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(handler).toHaveBeenCalledWith(erro)
+  })
+
+  it('não abre conta inativa para 422, 429, 5xx e falha de rede', async () => {
+    const handler = vi.fn()
+    setUnauthorizedHandler(handler)
+    setApiToken('token-antigo')
+
+    fetchMock.mockResolvedValue(
+      resposta(422, { message: 'Dados inválidos.', errors: { equipment_id: ['Obrigatório.'] } }),
+    )
+    const erro422 = await createRecord(registro()).catch((falha) => falha)
+    expect(erro422).toBeInstanceOf(ApiError)
+    expect(erro422.status).toBe(422)
+    expect(erro422.accountInactive).toBe(false)
+
+    fetchMock.mockResolvedValue(
+      resposta(429, { message: 'Muitas tentativas. Aguarde um pouco.' }),
+    )
+    const erro429 = await createRecord(registro()).catch((falha) => falha)
+    expect(erro429.status).toBe(429)
+    expect(erro429.accountInactive).toBe(false)
+
+    fetchMock.mockResolvedValue(
+      resposta(500, { message: 'Erro interno do servidor.' }),
+    )
+    const erro500 = await createRecord(registro()).catch((falha) => falha)
+    expect(erro500.status).toBe(500)
+    expect(erro500.accountInactive).toBe(false)
+
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    const erroRede = await createRecord(registro()).catch((falha) => falha)
+    expect(erroRede).toBeInstanceOf(ApiError)
+    expect(erroRede.status).toBe(0)
+    expect(erroRede.accountInactive).toBe(false)
+
+    expect(handler).not.toHaveBeenCalled()
   })
 })

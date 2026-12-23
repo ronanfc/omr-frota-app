@@ -28,6 +28,7 @@ const emit = defineEmits<{
 
 const email = ref('')
 const senha = ref('')
+const senhaVisivel = ref(false)
 const erro = ref<string | null>(null)
 const enviando = ref(false)
 
@@ -129,15 +130,59 @@ async function enviar(): Promise<void> {
         />
       </label>
 
-      <label class="campo">
-        <span>Senha</span>
-        <input
-          v-model="senha"
-          type="password"
-          autocomplete="current-password"
-          required
-        />
-      </label>
+      <div class="campo">
+        <label for="login-senha">Senha</label>
+        <div class="campo-senha">
+          <input
+            id="login-senha"
+            v-model="senha"
+            :type="senhaVisivel ? 'text' : 'password'"
+            autocomplete="current-password"
+            required
+          />
+          <button
+            type="button"
+            class="campo-senha-toggle"
+            :aria-label="senhaVisivel ? 'Ocultar senha' : 'Mostrar senha'"
+            :title="senhaVisivel ? 'Ocultar senha' : 'Mostrar senha'"
+            :aria-pressed="senhaVisivel"
+            @click="senhaVisivel = !senhaVisivel"
+          >
+            <svg
+              v-if="senhaVisivel"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m3 3 18 18" />
+              <path d="M10.6 5.2A10.8 10.8 0 0 1 12 5c6 0 10 7 10 7a17.8 17.8 0 0 1-3.2 4.1" />
+              <path d="M6.2 6.2C3.6 8 2 12 2 12s4 7 10 7c1.3 0 2.5-.3 3.6-.7" />
+              <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+            </svg>
+            <svg
+              v-else
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+        </div>
+      </div>
 
       <p v-if="erro" class="mensagem-erro" role="alert">{{ erro }}</p>
 

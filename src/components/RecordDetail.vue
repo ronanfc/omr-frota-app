@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount } from 'vue'
+import { formatarLitros, rotuloSimNao } from '../abastecimento'
 import {
   dataBr,
   dataHoraBr,
@@ -112,6 +113,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <Teleport to="body">
   <div class="modal-fundo" role="dialog" aria-modal="true" aria-label="Detalhes do registro">
     <div class="modal-caixa modal-caixa-larga modal-caixa-detalhe">
       <div class="modal-corpo">
@@ -151,8 +153,13 @@ onBeforeUnmount(() => {
           <div><dt>Origem</dt><dd>{{ rotuloOrigem(record.hour_meter_source) }}</dd></div>
           <div><dt>Operador</dt><dd>{{ operador }}</dd></div>
           <div v-if="record.location"><dt>Local</dt><dd>{{ record.location }}</dd></div>
-          <div v-if="record.fuel_liters !== null && record.fuel_liters !== undefined">
-            <dt>Combustível</dt><dd>{{ record.fuel_liters }} L</dd>
+          <div>
+            <dt>Necessita de abastecimento</dt>
+            <dd>{{ rotuloSimNao(record.needs_refueling) }}</dd>
+          </div>
+          <div>
+            <dt>Abastecimento</dt>
+            <dd>{{ formatarLitros(record.fuel_liters) }}</dd>
           </div>
         </dl>
 
@@ -194,6 +201,14 @@ onBeforeUnmount(() => {
             <div><dt>Data e hora</dt><dd>{{ dataBr(record.closed_on) }} {{ record.closed_at }}</dd></div>
             <div><dt>Horímetro</dt><dd>{{ formatarHorimetro(record.closing_hour_meter) }} h</dd></div>
             <div><dt>Origem</dt><dd>{{ rotuloOrigem(record.closing_hour_meter_source) }}</dd></div>
+            <div>
+              <dt>Necessita de abastecimento</dt>
+              <dd>{{ rotuloSimNao(record.closing_needs_refueling) }}</dd>
+            </div>
+            <div>
+              <dt>Abastecimento</dt>
+              <dd>{{ formatarLitros(record.closing_fuel_liters) }}</dd>
+            </div>
           </dl>
           <div v-if="fotoEncerramento" class="detalhe-fotos">
             <figure class="detalhe-foto">
@@ -222,12 +237,17 @@ onBeforeUnmount(() => {
       </div>
 
       <footer class="modal-rodape">
-        <button type="button" class="botao botao-secundario" @click="emit('close')">
+        <button
+          type="button"
+          class="botao botao-primario"
+          @click="emit('close')"
+        >
           Fechar
         </button>
       </footer>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -242,6 +262,8 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 1.25rem;
 }
 

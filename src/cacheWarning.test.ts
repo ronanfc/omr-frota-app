@@ -27,6 +27,7 @@ function registro(sobrescritas: Partial<QueuedRecord> = {}): QueuedRecord {
     operator_name: 'João',
     hour_meter: 100,
     status: 'em_operacao',
+    needs_refueling: true,
     sync_status: 'pending',
     close_sync_status: 'none',
     attempts: 0,

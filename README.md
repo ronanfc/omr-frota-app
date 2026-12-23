@@ -184,7 +184,8 @@ src/
   settings.ts     base da API (VITE_API_BASE_URL) e preferências locais
   types.ts        tipos do contrato da API e da fila
   queue.ts        fila offline em IndexedDB, por usuário
-  sync.ts         envio sequencial e retomada ao voltar a rede
+  sync.ts         envio sequencial, idempotente e tratamento de erros
+  autoSync.ts     gatilhos de sincronização automática (online, foco, visibilidade e retry)
   dashboard.ts    fusão cache + pendentes, deduplicada por client_uuid
   csv.ts          exportação com BOM e separador ;
   avatar.ts       compressão, cache e sincronização da foto
@@ -192,7 +193,7 @@ src/
   theme.ts        tema claro/escuro/sistema, preferência por aparelho
   logout.ts       fluxo único de confirmação e saída
   toast.ts        avisos temporários com ação opcional
-  components/     Avatar.vue, MarcaOmr.vue, BotaoInstalar.vue, Toast.vue
+  components/     Avatar.vue, MarcaOmr.vue, BotaoInstalar.vue, ContaInativaModal.vue, PerguntaAbastecimentoModal.vue, Toast.vue
   screens/        Login.vue, Dashboard.vue, NewRecord.vue, History.vue, Settings.vue
 public/
   .htaccess       regras de MIME/cache do build em Apache/LiteSpeed
@@ -206,11 +207,29 @@ scripts/
 
 - Stack: Vue 3 (Composition API) + TypeScript, conferida por `vue-tsc`.
 - Nome e foto exigem conexão; a fila offline é só de registros.
+- Registros pendentes são sincronizados automaticamente ao voltar a conexão,
+  ao retomar o app em primeiro plano e periodicamente enquanto houver
+  pendências; o botão Sincronizar continua disponível para tentar na hora.
 - O tema pode ser claro, escuro ou seguir o sistema. A preferência é do
   aparelho, não da conta: sobrevive ao logout e à troca de operador.
 - O menu do avatar reúne Perfil, tema e Sair; o Perfil mantém nome, foto e
   sincronização na mesma tela.
 - A tela de login também oferece o ícone de instalação quando o navegador
-  permite instalar o aplicativo.
+  permite instalar o aplicativo. No campo de senha, o botão de olho alterna
+  entre “Mostrar senha” e “Ocultar senha” sem apagar o que foi digitado.
 - Ao sair, o app avisa sobre registros pendentes e mantém a fila no aparelho.
   Um pendente de outro operador fica oculto até o dono entrar de novo.
+- Ao criar e ao encerrar um registro, o app exibe o modal obrigatório
+  “Necessita de abastecimento?” com Sim, Não, Confirmar e Cancelar. Cancelar
+  volta à tela sem criar nem encerrar; Sim mostra o campo de litros opcional e
+  Não o oculta. As respostas da abertura e do encerramento são independentes,
+  ficam guardadas na fila offline e são enviadas ao site. Publique primeiro a
+  change do site que adiciona os campos à API (`campos-abastecimento-registros`)
+  e depois este PWA.
+- Se a API recusar a conta por estar desativada ou removida (401/403 de conta
+  inativa ou não autenticada) ao criar um registro ou sincronizar, a rodada é
+  interrompida e o app exibe o modal “Usuário não está mais ativo. Procure o
+  administrador.” sobre a tela atual. Ao fechar o modal, a sessão e as
+  credenciais locais são apagadas, o app volta ao login e os registros
+  pendentes continuam preservados no aparelho, sem contar nova tentativa nem
+  gravar erro genérico.

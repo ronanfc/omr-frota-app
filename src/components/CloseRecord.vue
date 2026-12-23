@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ocrHourMeter } from '../api'
+import type { RespostaAbastecimentoModal } from '../abastecimento'
 import { compressImage } from '../avatar'
 import { dataBr, dataDeHoje, horaAgora } from '../constants'
 import { updateCachedEquipmentHourMeter } from '../equipments'
+import PerguntaAbastecimentoModal from './PerguntaAbastecimentoModal.vue'
 import {
   encerramentoMenorQueAbertura,
   formatarHorimetro,
@@ -36,6 +38,7 @@ const lendo = ref(false)
 const salvando = ref(false)
 const erro = ref<string | null>(null)
 const mensagem = ref<string | null>(null)
+const perguntaAbastecimento = ref(false)
 
 // Invalida uma resposta de OCR antiga quando o operador digita ou troca a
 // foto, para a leitura automática não sobrescrever o valor manual.
@@ -162,7 +165,7 @@ function digitarValor(): void {
   }
 }
 
-async function confirmar(): Promise<void> {
+function confirmar(): void {
   erro.value = null
 
   if (!fotoComprimida.value) {
@@ -183,6 +186,30 @@ async function confirmar(): Promise<void> {
     return
   }
 
+  perguntaAbastecimento.value = true
+}
+
+function cancelarAbastecimento(): void {
+  perguntaAbastecimento.value = false
+}
+
+async function confirmarAbastecimento(
+  resposta: RespostaAbastecimentoModal,
+): Promise<void> {
+  perguntaAbastecimento.value = false
+  await salvarEncerramento(resposta)
+}
+
+async function salvarEncerramento(
+  resposta: RespostaAbastecimentoModal,
+): Promise<void> {
+  const numero = parseHourMeter(valor.value)
+
+  if (numero === null || !fotoComprimida.value) {
+    erro.value = 'Confira a foto e o horímetro de encerramento.'
+    return
+  }
+
   salvando.value = true
 
   try {
@@ -192,6 +219,8 @@ async function confirmar(): Promise<void> {
       closed_at: horaAgora(agora),
       closing_hour_meter: numero,
       closing_hour_meter_source: origem.value,
+      closing_needs_refueling: resposta.needsRefueling,
+      closing_fuel_liters: resposta.fuelLiters,
       closing_hour_meter_photo_blob: fotoComprimida.value,
     })
 
@@ -223,6 +252,7 @@ onBeforeUnmount(limparFoto)
 </script>
 
 <template>
+  <Teleport to="body">
   <div class="modal-fundo" role="dialog" aria-modal="true" aria-label="Encerrar registro">
     <div class="modal-caixa">
       <header class="modal-topo">
@@ -344,5 +374,14 @@ onBeforeUnmount(limparFoto)
       </div>
     </div>
   </div>
+  </Teleport>
+
+  <PerguntaAbastecimentoModal
+    v-if="perguntaAbastecimento"
+    contexto="encerramento"
+    confirmar-rotulo="Confirmar e encerrar registro"
+    @confirmar="confirmarAbastecimento"
+    @cancelar="cancelarAbastecimento"
+  />
 </template>
 

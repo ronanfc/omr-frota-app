@@ -32,8 +32,12 @@ const CAMPOS = {
   stop_reason: '',
   return_forecast_at: '',
   location: ' Obra central ',
-  fuel_liters: '10,5',
   notes: ' Tudo certo ',
+}
+
+const ABASTECIMENTO = {
+  needs_refueling: true,
+  fuel_liters: 10.5,
 }
 
 function foto(): Blob {
@@ -51,6 +55,7 @@ describe('montagem da abertura', () => {
       equipamento: EQUIPAMENTO,
       campos: CAMPOS,
       precisaParada: false,
+      abastecimento: ABASTECIMENTO,
       fotoEquipamento: null,
       fotoVisor: foto(),
       origemHorimetro: 'ocr',
@@ -66,6 +71,8 @@ describe('montagem da abertura', () => {
       expect(resultado.dados.equipment_snapshot?.code).toBe('Pérola')
       expect(resultado.dados.equipment_cache_at).toBe('2026-12-09T07:00:00Z')
       expect(resultado.dados.location).toBe('Obra central')
+      expect(resultado.dados.needs_refueling).toBe(true)
+      expect(resultado.dados.fuel_liters).toBe(10.5)
       expect(resultado.dados.notes).toBe('Tudo certo')
     }
   })
@@ -76,6 +83,7 @@ describe('montagem da abertura', () => {
       equipamento: EQUIPAMENTO,
       campos: CAMPOS,
       precisaParada: false,
+      abastecimento: ABASTECIMENTO,
       fotoEquipamento: null,
       fotoVisor: null,
       origemHorimetro: 'manual',
@@ -91,6 +99,7 @@ describe('montagem da abertura', () => {
       equipamento: EQUIPAMENTO,
       campos: { ...CAMPOS, status: 'parada_defeito', stop_reason: '' },
       precisaParada: true,
+      abastecimento: ABASTECIMENTO,
       fotoEquipamento: null,
       fotoVisor: foto(),
       origemHorimetro: 'manual',
@@ -100,6 +109,68 @@ describe('montagem da abertura', () => {
     expect(resultado.ok).toBe(false)
     if (!resultado.ok) {
       expect(resultado.erro).toMatch(/parada/i)
+    }
+  })
+
+  it('exige a resposta de abastecimento', () => {
+    const base = {
+      user: USER,
+      equipamento: EQUIPAMENTO,
+      campos: CAMPOS,
+      precisaParada: false,
+      fotoEquipamento: null,
+      fotoVisor: foto(),
+      origemHorimetro: 'manual' as const,
+      equipmentsCachedAt: null,
+    }
+
+    for (const abastecimento of [null, { needs_refueling: null, fuel_liters: null }]) {
+      const resultado = montarAbertura({ ...base, abastecimento })
+
+      expect(resultado.ok).toBe(false)
+      if (!resultado.ok) {
+        expect(resultado.erro).toMatch(/abastecimento/i)
+      }
+    }
+  })
+
+  it('grava resposta Não com litros nulos mesmo se houver valor residual', () => {
+    const resultado = montarAbertura({
+      user: USER,
+      equipamento: EQUIPAMENTO,
+      campos: CAMPOS,
+      precisaParada: false,
+      abastecimento: { needs_refueling: false, fuel_liters: 10 },
+      fotoEquipamento: null,
+      fotoVisor: foto(),
+      origemHorimetro: 'manual',
+      equipmentsCachedAt: null,
+    })
+
+    expect(resultado.ok).toBe(true)
+    if (resultado.ok) {
+      expect(resultado.dados.needs_refueling).toBe(false)
+      expect(resultado.dados.fuel_liters).toBeNull()
+    }
+  })
+
+  it('aceita Sim com litros opcionais em branco', () => {
+    const resultado = montarAbertura({
+      user: USER,
+      equipamento: EQUIPAMENTO,
+      campos: CAMPOS,
+      precisaParada: false,
+      abastecimento: { needs_refueling: true, fuel_liters: null },
+      fotoEquipamento: null,
+      fotoVisor: foto(),
+      origemHorimetro: 'manual',
+      equipmentsCachedAt: null,
+    })
+
+    expect(resultado.ok).toBe(true)
+    if (resultado.ok) {
+      expect(resultado.dados.needs_refueling).toBe(true)
+      expect(resultado.dados.fuel_liters).toBeNull()
     }
   })
 })

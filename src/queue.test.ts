@@ -25,6 +25,7 @@ const BASE: RecordInput = {
   operator_name: 'João da Silva',
   hour_meter: 120.5,
   status: 'em_operacao',
+  needs_refueling: true,
 }
 
 beforeEach(async () => {
@@ -135,6 +136,7 @@ describe('fila offline', () => {
       closed_at: '17:00',
       closing_hour_meter: 150,
       closing_hour_meter_source: 'manual',
+      closing_needs_refueling: false,
       closing_hour_meter_photo_blob: new Blob(['fim'], { type: 'image/jpeg' }),
     })
 
@@ -153,6 +155,30 @@ describe('fila offline', () => {
     expect(await countPendingForUser(7)).toBe(0)
   })
 
+  it('preserva as respostas de abastecimento da abertura e do encerramento', async () => {
+    const registro = await enqueueRecord(
+      { ...BASE, needs_refueling: false, fuel_liters: null },
+      { userId: 7 },
+    )
+
+    expect(registro.needs_refueling).toBe(false)
+    expect(registro.fuel_liters).toBeNull()
+
+    const encerrado = await closeQueuedRecord(registro.client_uuid, {
+      closed_on: '2026-12-09',
+      closed_at: '17:00',
+      closing_hour_meter: 150,
+      closing_hour_meter_source: 'manual',
+      closing_needs_refueling: true,
+      closing_fuel_liters: 8,
+      closing_hour_meter_photo_blob: new Blob(['fim'], { type: 'image/jpeg' }),
+    })
+
+    expect(encerrado?.needs_refueling).toBe(false)
+    expect(encerrado?.closing_needs_refueling).toBe(true)
+    expect(encerrado?.closing_fuel_liters).toBe(8)
+  })
+
   it('não encerra duas vezes o mesmo registro', async () => {
     const registro = await enqueueRecord(BASE, { userId: 7 })
 
@@ -161,6 +187,7 @@ describe('fila offline', () => {
       closed_at: '17:00',
       closing_hour_meter: 150,
       closing_hour_meter_source: 'manual',
+      closing_needs_refueling: false,
       closing_hour_meter_photo_blob: new Blob(['fim'], { type: 'image/jpeg' }),
     })
 
@@ -170,6 +197,7 @@ describe('fila offline', () => {
         closed_at: '18:00',
         closing_hour_meter: 200,
         closing_hour_meter_source: 'manual',
+        closing_needs_refueling: false,
         closing_hour_meter_photo_blob: new Blob(['fim2'], { type: 'image/jpeg' }),
       }),
     ).resolves.toBeNull()
@@ -187,6 +215,8 @@ describe('fila offline', () => {
       operator_name: 'João',
       hour_meter: 120.5,
       status: 'em_operacao',
+      needs_refueling: true,
+      fuel_liters: 12.5,
     }
 
     const local = await ensureLocalRecord(doServidor, 7)
@@ -194,6 +224,8 @@ describe('fila offline', () => {
     expect(local.server_id).toBe(42)
     expect(local.sync_status).toBe('synced')
     expect(local.close_sync_status).toBe('none')
+    expect(local.needs_refueling).toBe(true)
+    expect(local.fuel_liters).toBe(12.5)
     expect(await getRecord('uuid-do-servidor')).not.toBeNull()
   })
 
@@ -270,6 +302,10 @@ describe('fila offline', () => {
           closed_at: '17:00',
           closing_hour_meter: 2398,
           closing_hour_meter_source: 'ocr',
+          needs_refueling: true,
+          fuel_liters: 12.5,
+          closing_needs_refueling: false,
+          closing_fuel_liters: null,
         },
       ],
       7,
@@ -279,6 +315,10 @@ describe('fila offline', () => {
 
     expect(local?.closed_on).toBe('2026-12-11')
     expect(local?.closing_hour_meter).toBe(2398)
+    expect(local?.needs_refueling).toBe(true)
+    expect(local?.fuel_liters).toBe(12.5)
+    expect(local?.closing_needs_refueling).toBe(false)
+    expect(local?.closing_fuel_liters).toBeNull()
     expect(local?.close_sync_status).toBe('synced')
     expect(await countPendingForUser(7)).toBe(0)
   })
@@ -301,6 +341,8 @@ describe('fila offline', () => {
       closed_at: '17:00',
       closing_hour_meter: 150,
       closing_hour_meter_source: 'manual',
+      closing_needs_refueling: true,
+      closing_fuel_liters: 7.5,
       closing_hour_meter_photo_blob: new Blob(['fim'], { type: 'image/jpeg' }),
     })
 
@@ -316,6 +358,7 @@ describe('fila offline', () => {
           operator_name: 'João',
           hour_meter: 120.5,
           status: 'em_operacao',
+          needs_refueling: true,
           closed_on: null,
         },
       ],
@@ -326,6 +369,8 @@ describe('fila offline', () => {
 
     expect(local?.closed_on).toBe('2026-12-09')
     expect(local?.closing_hour_meter).toBe(150)
+    expect(local?.closing_needs_refueling).toBe(true)
+    expect(local?.closing_fuel_liters).toBe(7.5)
     expect(local?.close_sync_status).toBe('pending')
   })
 

@@ -89,6 +89,7 @@ export interface OperationRecord {
   stop_reason_label?: string | null
   return_forecast_at?: string | null
   location?: string | null
+  needs_refueling?: boolean
   fuel_liters?: number | null
   notes?: string | null
   photo_url?: string | null
@@ -99,6 +100,8 @@ export interface OperationRecord {
   closing_hour_meter?: number | null
   closing_hour_meter_photo_url?: string | null
   closing_hour_meter_source?: PhotoSource | null
+  closing_needs_refueling?: boolean | null
+  closing_fuel_liters?: number | null
   cache_warning?: string | null
   is_closed?: boolean
   created_at?: string
@@ -151,6 +154,7 @@ export interface RecordInput {
   stop_reason?: StopReason | null
   return_forecast_at?: string | null
   location?: string | null
+  needs_refueling: boolean
   fuel_liters?: number | null
   notes?: string | null
   photo_blob?: Blob | null
@@ -165,6 +169,8 @@ export interface CloseRecordInput {
   closed_at: string
   closing_hour_meter: number
   closing_hour_meter_source: PhotoSource
+  closing_needs_refueling: boolean
+  closing_fuel_liters?: number | null
   closing_hour_meter_photo_blob: Blob
 }
 
@@ -191,6 +197,7 @@ export interface SyncResult {
   sent: number
   failed: number
   remaining: number
+  accountInactive?: boolean
 }
 
 export interface SyncProgress {

@@ -23,6 +23,7 @@ function registro(
     operator_name: 'João',
     hour_meter: 10,
     status: 'em_operacao',
+    needs_refueling: true,
     ...extra,
   }
 }

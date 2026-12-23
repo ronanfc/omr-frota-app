@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { closeRecord, createRecord } from './api'
+import { ApiError, closeRecord, createRecord } from './api'
+import { limparCredenciais } from './credentials'
 import { deleteDatabase } from './db'
 import { loadEquipments } from './equipments'
 import {
@@ -9,13 +10,19 @@ import {
   listPendingForUser,
   listRecordsForUser,
 } from './queue'
+import { clearSession, getSession, saveSession } from './settings'
 import { syncPending } from './sync'
-import type { Equipment, OperationRecord, RecordInput } from './types'
+import type { Equipment, OperationRecord, RecordInput, User } from './types'
 
-vi.mock('./api', () => ({
-  createRecord: vi.fn(),
-  closeRecord: vi.fn(),
-}))
+vi.mock('./api', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./api')>()
+
+  return {
+    ...original,
+    createRecord: vi.fn(),
+    closeRecord: vi.fn(),
+  }
+})
 
 vi.mock('./equipments', async (importOriginal) => {
   const original = await importOriginal<typeof import('./equipments')>()
@@ -29,6 +36,21 @@ const enviar = vi.mocked(createRecord)
 const fechar = vi.mocked(closeRecord)
 const atualizarEquipamentos = vi.mocked(loadEquipments)
 
+function erroContaInativa(
+  mensagem = 'Conta desativada. Procure o administrador.',
+): ApiError {
+  return new ApiError(mensagem, 401, null, true)
+}
+
+const USUARIO: User = {
+  id: 7,
+  name: 'Operador',
+  email: 'operador@example.com',
+  role: 'operador',
+  is_active: true,
+  avatar_url: null,
+}
+
 const BASE: RecordInput = {
   equipment_id: 1,
   equipment_code: 'Pérola',
@@ -37,6 +59,7 @@ const BASE: RecordInput = {
   operator_name: 'João da Silva',
   hour_meter: 120.5,
   status: 'em_operacao',
+  needs_refueling: true,
 }
 
 function resposta(id: number): OperationRecord {
@@ -50,6 +73,7 @@ function resposta(id: number): OperationRecord {
     operator_name: 'João',
     hour_meter: 120.5,
     status: 'em_operacao',
+    needs_refueling: true,
   }
 }
 
@@ -105,6 +129,93 @@ describe('sincronização', () => {
     expect(pendente?.attempts).toBe(0)
   })
 
+  it('envia a resposta de abastecimento da abertura, inclusive false', async () => {
+    await enqueueRecord(
+      { ...BASE, needs_refueling: false, fuel_liters: null },
+      { userId: 7 },
+    )
+    enviar.mockResolvedValue(resposta(27))
+
+    const resultado = await syncPending({ userId: 7 })
+
+    expect(resultado.sent).toBe(1)
+    expect(enviar).toHaveBeenCalledWith(
+      expect.objectContaining({
+        needs_refueling: false,
+        fuel_liters: null,
+      }),
+    )
+  })
+
+  it('envia as duas respostas quando a criação já está encerrada', async () => {
+    const registro = await enqueueRecord(
+      { ...BASE, needs_refueling: true, fuel_liters: 5 },
+      { userId: 7 },
+    )
+    await closeQueuedRecord(registro.client_uuid, {
+      closed_on: '2026-12-09',
+      closed_at: '17:00',
+      closing_hour_meter: 150,
+      closing_hour_meter_source: 'manual',
+      closing_needs_refueling: false,
+      closing_fuel_liters: null,
+      closing_hour_meter_photo_blob: new Blob(['fim'], { type: 'image/jpeg' }),
+    })
+    enviar.mockResolvedValue(resposta(28))
+
+    const resultado = await syncPending({ userId: 7 })
+
+    expect(resultado.sent).toBe(1)
+    expect(fechar).not.toHaveBeenCalled()
+    expect(enviar).toHaveBeenCalledWith(
+      expect.objectContaining({
+        needs_refueling: true,
+        fuel_liters: 5,
+        closing_needs_refueling: false,
+        closing_fuel_liters: null,
+      }),
+    )
+  })
+
+  it('envia a resposta de abastecimento do encerramento sem alterar a abertura', async () => {
+    const registro = await enqueueRecord(
+      { ...BASE, needs_refueling: false, fuel_liters: null },
+      { userId: 7 },
+    )
+    enviar.mockResolvedValue(resposta(29))
+    await syncPending({ userId: 7 })
+
+    await closeQueuedRecord(registro.client_uuid, {
+      closed_on: '2026-12-09',
+      closed_at: '17:00',
+      closing_hour_meter: 150,
+      closing_hour_meter_source: 'manual',
+      closing_needs_refueling: true,
+      closing_fuel_liters: 8,
+      closing_hour_meter_photo_blob: new Blob(['fim'], { type: 'image/jpeg' }),
+    })
+    fechar.mockResolvedValue({
+      ...resposta(29),
+      closed_on: '2026-12-09',
+      closed_at: '17:00',
+      closing_hour_meter: 150,
+      closing_needs_refueling: true,
+      closing_fuel_liters: 8,
+    })
+
+    const resultado = await syncPending({ userId: 7 })
+
+    expect(resultado.sent).toBe(1)
+    expect(fechar).toHaveBeenCalledWith(
+      expect.objectContaining({
+        needs_refueling: false,
+        fuel_liters: null,
+        closing_needs_refueling: true,
+        closing_fuel_liters: 8,
+      }),
+    )
+  })
+
   it('informa o progresso a cada registro', async () => {
     enviar.mockResolvedValue(resposta(12))
     await enqueueRecord(BASE, { userId: 7 })
@@ -137,6 +248,7 @@ describe('sincronização', () => {
       closed_at: '17:00',
       closing_hour_meter: 150,
       closing_hour_meter_source: 'manual',
+      closing_needs_refueling: false,
       closing_hour_meter_photo_blob: new Blob(['fim'], { type: 'image/jpeg' }),
     })
 
@@ -170,6 +282,7 @@ describe('sincronização', () => {
       closed_at: '17:00',
       closing_hour_meter: 150,
       closing_hour_meter_source: 'manual',
+      closing_needs_refueling: false,
       closing_hour_meter_photo_blob: new Blob(['fim'], { type: 'image/jpeg' }),
     })
 
@@ -249,5 +362,141 @@ describe('sincronização', () => {
     expect(resultado.sent).toBe(1)
     const salvo = await getRecord(registro.client_uuid)
     expect(salvo?.cache_warning).toBeUndefined()
+  })
+
+  it('interrompe a rodada em conta desativada e preserva os pendentes sem contar tentativa', async () => {
+    await enqueueRecord(BASE, { userId: 7 })
+    await enqueueRecord({ ...BASE, recorded_at: '08:00' }, { userId: 7 })
+    enviar.mockRejectedValue(erroContaInativa())
+
+    const resultado = await syncPending({ userId: 7 })
+
+    expect(resultado).toEqual({
+      sent: 0,
+      failed: 0,
+      remaining: 2,
+      accountInactive: true,
+    })
+    expect(enviar).toHaveBeenCalledTimes(1)
+
+    const pendentes = await listPendingForUser(7)
+    expect(pendentes).toHaveLength(2)
+
+    for (const pendente of pendentes) {
+      expect(pendente.sync_status).toBe('pending')
+      expect(pendente.last_error).toBeNull()
+      expect(pendente.attempts).toBe(0)
+    }
+  })
+
+  it('trata usuário removido (não autenticado) como conta inativa no encerramento', async () => {
+    const registro = await enqueueRecord(BASE, { userId: 7 })
+    enviar.mockResolvedValue(resposta(24))
+
+    await syncPending({ userId: 7 })
+
+    await closeQueuedRecord(registro.client_uuid, {
+      closed_on: '2026-12-09',
+      closed_at: '17:00',
+      closing_hour_meter: 150,
+      closing_hour_meter_source: 'manual',
+      closing_needs_refueling: false,
+      closing_hour_meter_photo_blob: new Blob(['fim'], { type: 'image/jpeg' }),
+    })
+
+    fechar.mockRejectedValue(erroContaInativa('Não autenticado.'))
+
+    const resultado = await syncPending({ userId: 7 })
+
+    expect(resultado).toMatchObject({
+      sent: 0,
+      failed: 0,
+      remaining: 1,
+      accountInactive: true,
+    })
+
+    const salvo = await getRecord(registro.client_uuid)
+    expect(salvo?.sync_status).toBe('synced')
+    expect(salvo?.close_sync_status).toBe('pending')
+    expect(salvo?.last_error).toBeNull()
+    expect(salvo?.attempts).toBe(0)
+  })
+
+  it('interrompe antes de enviar quando atualizar equipamentos detecta conta desativada', async () => {
+    await enqueueRecord(BASE, { userId: 7 })
+    atualizarEquipamentos.mockRejectedValue(erroContaInativa())
+    enviar.mockResolvedValue(resposta(25))
+
+    const resultado = await syncPending({ userId: 7, online: true })
+
+    expect(resultado).toEqual({
+      sent: 0,
+      failed: 0,
+      remaining: 1,
+      accountInactive: true,
+    })
+    expect(enviar).not.toHaveBeenCalled()
+
+    const [pendente] = await listPendingForUser(7)
+    expect(pendente?.sync_status).toBe('pending')
+    expect(pendente?.attempts).toBe(0)
+    expect(pendente?.last_error).toBeNull()
+  })
+
+  it.each([
+    ['422', new ApiError('Dados inválidos.', 422)],
+    [
+      '500',
+      new ApiError('O servidor não conseguiu concluir a operação. Tente de novo.', 500),
+    ],
+    ['429', new ApiError('Muitas tentativas. Aguarde um pouco e tente de novo.', 429)],
+    ['rede', new ApiError('Sem conexão com o servidor. Verifique a rede.')],
+  ])(
+    'mantém erro comum em %s sem marcar conta inativa',
+    async (_nome, erro) => {
+      await enqueueRecord(BASE, { userId: 7 })
+      enviar.mockRejectedValue(erro)
+
+      const resultado = await syncPending({ userId: 7 })
+
+      expect(resultado.failed).toBe(1)
+      expect(resultado.accountInactive).toBeUndefined()
+
+      const [pendente] = await listPendingForUser(7)
+      expect(pendente?.sync_status).toBe('error')
+      expect(pendente?.last_error).toBe(erro.message)
+      expect(pendente?.attempts).toBe(1)
+    },
+  )
+
+  it('libera o lock após conta inativa e permite nova rodada com sessão válida', async () => {
+    await enqueueRecord(BASE, { userId: 7 })
+    enviar.mockRejectedValueOnce(erroContaInativa())
+    enviar.mockResolvedValueOnce(resposta(26))
+
+    const primeira = await syncPending({ userId: 7 })
+    expect(primeira.accountInactive).toBe(true)
+    expect(primeira.remaining).toBe(1)
+
+    const segunda = await syncPending({ userId: 7 })
+    expect(segunda).toEqual({ sent: 1, failed: 0, remaining: 0 })
+    expect(await listPendingForUser(7)).toHaveLength(0)
+  })
+
+  it('preserva a fila pendente ao limpar sessão e credenciais da conta inativa', async () => {
+    const registro = await enqueueRecord(BASE, { userId: 7 })
+    await saveSession({ token: 'token-antigo', user: USUARIO })
+
+    await clearSession()
+    await limparCredenciais()
+
+    expect((await getSession()).token).toBeNull()
+    expect((await getSession()).user).toBeNull()
+
+    const pendentes = await listPendingForUser(7)
+    expect(pendentes).toHaveLength(1)
+    expect(pendentes[0]?.client_uuid).toBe(registro.client_uuid)
+    expect(pendentes[0]?.sync_status).toBe('pending')
+    expect(pendentes[0]?.attempts).toBe(0)
   })
 })

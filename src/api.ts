@@ -10,26 +10,56 @@ import type {
 export class ApiError extends Error {
   readonly status: number
   readonly data: unknown
+  readonly accountInactive: boolean
 
-  constructor(message: string, status = 0, data: unknown = null) {
+  constructor(
+    message: string,
+    status = 0,
+    data: unknown = null,
+    accountInactive = false,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.data = data
+    this.accountInactive = accountInactive
   }
 }
 
 let tokenAtual: string | null = null
-let aoExpirarSessao: (() => void | Promise<void>) | null = null
+let aoExpirarSessao: ((erro: ApiError) => void | Promise<void>) | null = null
 
 export function setApiToken(token: string | null): void {
   tokenAtual = token ?? null
 }
 
 export function setUnauthorizedHandler(
-  handler: (() => void | Promise<void>) | null,
+  handler: ((erro: ApiError) => void | Promise<void>) | null,
 ): void {
   aoExpirarSessao = handler
+}
+
+/**
+ * A API de frota usa 401 tanto para token inválido/revogado quanto para
+ * usuário removido, e 401/403 com "Conta desativada" para usuário inativo.
+ * Centraliza a leitura para o restante do app não depender do texto em
+ * vários componentes.
+ */
+export function ehContaInativa(
+  status: number,
+  mensagem: string | null | undefined,
+): boolean {
+  if (status !== 401 && status !== 403) {
+    return false
+  }
+
+  const texto = (mensagem ?? '').toLowerCase()
+
+  return (
+    texto.includes('conta desativada') ||
+    texto.includes('não autenticado') ||
+    texto.includes('nao autenticado')
+  )
 }
 
 interface CorpoErro {
@@ -160,12 +190,26 @@ async function requisicao<T>(
 
   const data = await lerCorpo(resposta)
 
-  if (resposta.status === 401) {
-    if (aoExpirarSessao) {
-      await aoExpirarSessao()
+  if (resposta.status === 401 || resposta.status === 403) {
+    const mensagem = mensagemDeErro(resposta.status, data)
+    const accountInactive = ehContaInativa(resposta.status, mensagem)
+    const erro = new ApiError(
+      mensagem,
+      resposta.status,
+      data,
+      accountInactive,
+    )
+
+    if (
+      resposta.status === 401 ||
+      (accountInactive && Boolean(tokenAtual))
+    ) {
+      if (aoExpirarSessao) {
+        await aoExpirarSessao(erro)
+      }
     }
 
-    throw new ApiError(mensagemDeErro(401, data), 401, data)
+    throw erro
   }
 
   if (!resposta.ok) {
@@ -287,6 +331,16 @@ function adicionarCampos(
   }
 }
 
+function adicionarSimNao(
+  dados: FormData,
+  campo: string,
+  valor: boolean | null | undefined,
+): void {
+  // A regra `boolean` do Laravel aceita 1/0 com segurança; "false" como texto
+  // não é equivalente e não pode ser omitido quando a resposta é Não.
+  dados.append(campo, valor === true ? '1' : '0')
+}
+
 /**
  * Envia a abertura ou um registro já encerrado (quando o operador criou e
  * encerrou offline antes do primeiro sync). As fotos têm papéis distintos:
@@ -319,14 +373,22 @@ export async function createRecord(
     'cache_warning',
   ])
 
+  adicionarSimNao(dados, 'needs_refueling', registro.needs_refueling)
+
   if (registro.closed_on) {
     adicionarCampos(dados, registro, [
       'closed_on',
       'closed_at',
       'closing_hour_meter',
       'closing_hour_meter_source',
+      'closing_fuel_liters',
       'close_client_uuid',
     ])
+    adicionarSimNao(
+      dados,
+      'closing_needs_refueling',
+      registro.closing_needs_refueling === true,
+    )
   }
 
   if (registro.photo_blob) {
@@ -372,7 +434,13 @@ export async function closeRecord(
     'closed_at',
     'closing_hour_meter',
     'closing_hour_meter_source',
+    'closing_fuel_liters',
   ])
+  adicionarSimNao(
+    dados,
+    'closing_needs_refueling',
+    registro.closing_needs_refueling === true,
+  )
 
   if (registro.closing_hour_meter_photo_blob) {
     dados.append(
