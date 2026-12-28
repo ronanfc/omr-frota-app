@@ -169,7 +169,8 @@ definida no store `../omr-site/openspec/`:
 - `POST /me/verify-password` (revalidação online);
 - `POST` e `DELETE /me/avatar` (foto do operador);
 - `GET /equipments` (lista somente leitura do formulário);
-- `GET /records?mine=1&per_page=5` (dashboard);
+- `GET /records?mine=1&per_page=5&page=1` (dashboard);
+- `GET /records?mine=1&per_page=20&page=N` (histórico paginado);
 - `POST /records`, `POST /records/{id}/close` (abertura e encerramento);
 - `POST /ocr/hour-meter` (OCR online do visor).
 
@@ -187,6 +188,7 @@ src/
   sync.ts         envio sequencial, idempotente e tratamento de erros
   autoSync.ts     gatilhos de sincronização automática (online, foco, visibilidade e retry)
   dashboard.ts    fusão cache + pendentes, deduplicada por client_uuid
+  history.ts      janela paginada do histórico, modo local e rótulos
   csv.ts          exportação com BOM e separador ;
   avatar.ts       compressão, cache e sincronização da foto
   profile.ts      validação e gravação do nome
@@ -207,6 +209,13 @@ scripts/
 
 - Stack: Vue 3 (Composition API) + TypeScript, conferida por `vue-tsc`.
 - Nome e foto exigem conexão; a fila offline é só de registros.
+- O Histórico busca os registros do servidor sempre que a aba é acessada, ao
+  tocar de novo nela, ao retomar o aplicativo e pelo botão Atualizar (desabilitado
+  offline). Com conexão mostra 20 registros por vez e oferece Carregar mais de
+  20 em 20, sem contar os pendentes locais; sem conexão ou quando a atualização
+  falha, mostra todos os registros locais do aparelho com aviso e Tentar de
+  novo. A reconciliação deixa o servidor vencer nos registros sincronizados e
+  preserva as pendências locais.
 - Registros pendentes são sincronizados automaticamente ao voltar a conexão,
   ao retomar o app em primeiro plano e periodicamente enquanto houver
   pendências; o botão Sincronizar continua disponível para tentar na hora.

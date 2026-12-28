@@ -4,6 +4,8 @@ import {
   closeRecord,
   createRecord,
   ehContaInativa,
+  listMyRecords,
+  listMyRecordsPage,
   ocrHourMeter,
   setApiToken,
   setUnauthorizedHandler,
@@ -271,6 +273,72 @@ describe('API da frota', () => {
     expect(corpo.get('closing_needs_refueling')).toBe('0')
     expect(corpo.has('closing_fuel_liters')).toBe(false)
     expect(corpo.has('needs_refueling')).toBe(false)
+  })
+})
+
+describe('listagem paginada dos registros da conta', () => {
+  it('consulta a página pedida e lê os metadados do Laravel', async () => {
+    fetchMock.mockResolvedValue(
+      resposta(200, {
+        data: [{ id: 1, client_uuid: 'uuid-1' }],
+        meta: { current_page: 2, last_page: 4, per_page: 20, total: 71 },
+      }),
+    )
+
+    const pagina = await listMyRecordsPage({ page: 2, perPage: 20 })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      '/api/v1/records?mine=1&per_page=20&page=2',
+    )
+    expect(pagina.items).toHaveLength(1)
+    expect(pagina.page).toBe(2)
+    expect(pagina.lastPage).toBe(4)
+    expect(pagina.total).toBe(71)
+  })
+
+  it('trata a página sem metadados pelo tamanho da lista', async () => {
+    const cheia = Array.from({ length: 20 }, (_, indice) => ({
+      id: indice + 1,
+      client_uuid: `uuid-${indice}`,
+    }))
+    fetchMock.mockResolvedValueOnce(
+      resposta(200, {
+        data: cheia,
+        meta: { current_page: 1, last_page: 3, total: 60 },
+      }),
+    )
+
+    await expect(listMyRecordsPage({ page: 1, perPage: 20 })).resolves.toEqual({
+      items: cheia,
+      page: 1,
+      lastPage: 3,
+      total: 60,
+    })
+
+    fetchMock.mockResolvedValueOnce(resposta(200, { data: cheia }))
+    const semMeta = await listMyRecordsPage({ page: 1, perPage: 20 })
+    expect(semMeta.lastPage).toBe(2)
+
+    fetchMock.mockResolvedValueOnce(resposta(200, { data: cheia.slice(0, 5) }))
+    const ultima = await listMyRecordsPage({ page: 2, perPage: 20 })
+    expect(ultima.lastPage).toBe(2)
+    expect(ultima.total).toBe(5)
+  })
+
+  it('mantém o dashboard buscando cinco registros na primeira página', async () => {
+    fetchMock.mockResolvedValue(
+      resposta(200, {
+        data: [{ id: 1, client_uuid: 'uuid-1' }],
+        meta: { current_page: 1, last_page: 1, per_page: 5, total: 1 },
+      }),
+    )
+
+    const registros = await listMyRecords()
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      '/api/v1/records?mine=1&per_page=5&page=1',
+    )
+    expect(registros).toHaveLength(1)
   })
 })
 

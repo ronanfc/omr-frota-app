@@ -280,12 +280,48 @@ export async function listEquipments(): Promise<Equipment[]> {
   return Array.isArray(data.data) ? data.data : []
 }
 
+export interface MyRecordsPage {
+  items: OperationRecord[]
+  page: number
+  lastPage: number
+  total: number
+}
+
+interface RespostaRegistros {
+  data?: OperationRecord[]
+  meta?: {
+    current_page?: number
+    last_page?: number
+    total?: number
+  }
+}
+
+/** Página de registros da própria conta, com a paginação do Laravel. */
+export async function listMyRecordsPage({
+  page = 1,
+  perPage = 20,
+}: { page?: number; perPage?: number } = {}): Promise<MyRecordsPage> {
+  const data = await requisicao<RespostaRegistros>(
+    `/records?mine=1&per_page=${perPage}&page=${page}`,
+  )
+  const items = Array.isArray(data.data) ? data.data : []
+  const meta = data.meta
+  const pagina = Math.max(1, page)
+  const ultimaPagina =
+    typeof meta?.last_page === 'number' && meta.last_page > 0
+      ? meta.last_page
+      : items.length < perPage
+        ? pagina
+        : pagina + 1
+  const total = typeof meta?.total === 'number' ? meta.total : items.length
+
+  return { items, page: meta?.current_page ?? pagina, lastPage: ultimaPagina, total }
+}
+
 /** Últimos registros da própria conta, usados no dashboard. */
 export async function listMyRecords(perPage = 5): Promise<OperationRecord[]> {
-  const data = await requisicao<{ data?: OperationRecord[] }>(
-    `/records?mine=1&per_page=${perPage}`,
-  )
-  return Array.isArray(data.data) ? data.data : []
+  const pagina = await listMyRecordsPage({ page: 1, perPage })
+  return pagina.items
 }
 
 export interface HourMeterOcr {

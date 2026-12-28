@@ -516,3 +516,250 @@ describe('fila offline', () => {
     expect(await getRecord('outro-uuid')).not.toBeNull()
   })
 })
+
+function registroServidor(
+  clientUuid: string,
+  sobrescritas: Partial<OperationRecord> = {},
+): OperationRecord {
+  return {
+    id: 100,
+    client_uuid: clientUuid,
+    user_id: 7,
+    equipment_id: 1,
+    equipment_code: 'Pérola',
+    recorded_on: '2026-12-20',
+    recorded_at: '08:00',
+    operator_name: 'João da Silva',
+    hour_meter: 120.5,
+    status: 'em_operacao',
+    needs_refueling: true,
+    ...sobrescritas,
+  }
+}
+
+describe('reconciliação do histórico local', () => {
+  it('atualiza registro aberto sincronizado com os dados alterados no servidor', async () => {
+    const registro = await enqueueRecord(
+      {
+        ...BASE,
+        recorded_on: '2026-12-20',
+        recorded_at: '08:00',
+        location: 'Fazenda A',
+        notes: 'Antigo',
+      },
+      { userId: 7 },
+    )
+    await markSynced(registro.client_uuid, registroServidor(registro.client_uuid))
+
+    await reconcileServerRecords(
+      [
+        registroServidor(registro.client_uuid, {
+          hour_meter: 130,
+          status: 'parada_defeito',
+          status_label: 'Parada por defeito',
+          stop_reason: 'falha_mecanica',
+          stop_started_on: '2026-12-20',
+          stop_started_at: '09:00',
+          location: 'Fazenda B',
+          notes: 'Atualizado no painel',
+          needs_refueling: false,
+          closed_on: null,
+        }),
+      ],
+      7,
+    )
+
+    const local = await getRecord(registro.client_uuid)
+
+    expect(local?.status).toBe('parada_defeito')
+    expect(local?.stop_reason).toBe('falha_mecanica')
+    expect(local?.location).toBe('Fazenda B')
+    expect(local?.notes).toBe('Atualizado no painel')
+    expect(local?.hour_meter).toBe(130)
+    expect(local?.needs_refueling).toBe(false)
+    expect(local?.closed_on).toBeNull()
+    expect(local?.sync_status).toBe('synced')
+    expect(local?.close_sync_status).toBe('none')
+    expect(await countPendingForUser(7)).toBe(0)
+  })
+
+  it('atualiza registro encerrado alterado no servidor sem mudar o encerramento', async () => {
+    const registro = await enqueueRecord(
+      { ...BASE, recorded_on: '2026-12-20', recorded_at: '08:00' },
+      { userId: 7 },
+    )
+    await markSynced(registro.client_uuid, registroServidor(registro.client_uuid))
+    await closeQueuedRecord(registro.client_uuid, {
+      closed_on: '2026-12-20',
+      closed_at: '17:00',
+      closing_hour_meter: 150,
+      closing_hour_meter_source: 'manual',
+      closing_needs_refueling: false,
+      closing_hour_meter_photo_blob: new Blob(['fim'], { type: 'image/jpeg' }),
+    })
+    await markClosed(
+      registro.client_uuid,
+      registroServidor(registro.client_uuid, { closed_on: '2026-12-20' }),
+    )
+
+    await reconcileServerRecords(
+      [
+        registroServidor(registro.client_uuid, {
+          closed_on: '2026-12-20',
+          closed_at: '17:00',
+          closing_hour_meter: 150,
+          closing_hour_meter_source: 'manual',
+          closing_needs_refueling: false,
+          status: 'disponivel',
+          location: 'Fazenda C',
+          notes: 'Alterado no painel',
+        }),
+      ],
+      7,
+    )
+
+    const local = await getRecord(registro.client_uuid)
+
+    expect(local?.status).toBe('disponivel')
+    expect(local?.location).toBe('Fazenda C')
+    expect(local?.notes).toBe('Alterado no painel')
+    expect(local?.closed_on).toBe('2026-12-20')
+    expect(local?.closed_at).toBe('17:00')
+    expect(local?.closing_hour_meter).toBe(150)
+    expect(local?.close_sync_status).toBe('synced')
+  })
+
+  it('preserva criação local pendente mesmo quando o uuid aparece no servidor', async () => {
+    const registro = await enqueueRecord(
+      {
+        ...BASE,
+        equipment_code: 'Pérola',
+        recorded_on: '2026-12-20',
+        recorded_at: '08:00',
+        photo_blob: new Blob(['equipamento'], { type: 'image/jpeg' }),
+      },
+      { userId: 7 },
+    )
+    await markError(registro.client_uuid, 'Sem rede.')
+
+    await reconcileServerRecords(
+      [
+        registroServidor(registro.client_uuid, {
+          id: 555,
+          equipment_code: 'Outro',
+          status: 'disponivel',
+        }),
+      ],
+      7,
+    )
+
+    const local = await getRecord(registro.client_uuid)
+
+    expect(local?.sync_status).toBe('error')
+    expect(local?.last_error).toBe('Sem rede.')
+    expect(local?.equipment_code).toBe('Pérola')
+    expect(local?.status).toBe('em_operacao')
+    expect(local?.server_id ?? null).toBeNull()
+    expect(local?.photo_blob).toBeInstanceOf(Blob)
+  })
+
+  it('preserva blobs de foto e snapshot do equipamento ao aplicar o servidor', async () => {
+    const registro = await enqueueRecord(
+      {
+        ...BASE,
+        recorded_on: '2026-12-20',
+        recorded_at: '08:00',
+        photo_blob: new Blob(['equipamento'], { type: 'image/jpeg' }),
+        hour_meter_photo_blob: new Blob(['visor'], { type: 'image/jpeg' }),
+        equipment_snapshot: {
+          code: 'Pérola',
+          kind: 'maquina',
+          model: 'Escavadeira',
+          label: 'Pérola',
+          is_active: true,
+        },
+        equipment_cache_at: '2026-12-20T06:00:00Z',
+      },
+      { userId: 7 },
+    )
+    await markSynced(registro.client_uuid, registroServidor(registro.client_uuid))
+
+    await reconcileServerRecords(
+      [
+        registroServidor(registro.client_uuid, {
+          notes: 'Novo no servidor',
+        }),
+      ],
+      7,
+    )
+
+    const local = await getRecord(registro.client_uuid)
+
+    expect(local?.notes).toBe('Novo no servidor')
+    expect(local?.photo_blob).toBeInstanceOf(Blob)
+    expect(local?.hour_meter_photo_blob).toBeInstanceOf(Blob)
+    expect(local?.equipment_snapshot?.code).toBe('Pérola')
+    expect(local?.equipment_cache_at).toBe('2026-12-20T06:00:00Z')
+  })
+
+  it('mantém cópia sincronizada mais antiga que a janela carregada', async () => {
+    const antigo = await enqueueRecord(
+      { ...BASE, recorded_on: '2026-12-19', recorded_at: '08:00' },
+      { userId: 7 },
+    )
+    await markSynced(antigo.client_uuid, registroServidor(antigo.client_uuid, { id: 10 }))
+
+    await reconcileServerRecords(
+      [registroServidor('uuid-novo', { id: 20 })],
+      7,
+    )
+
+    expect(await getRecord(antigo.client_uuid)).not.toBeNull()
+  })
+
+  it('com a última página carregada remove sincronizados ausentes da conta inteira', async () => {
+    const antigo = await enqueueRecord(
+      { ...BASE, recorded_on: '2026-12-19', recorded_at: '08:00' },
+      { userId: 7 },
+    )
+    await markSynced(antigo.client_uuid, registroServidor(antigo.client_uuid, { id: 10 }))
+    const pendente = await enqueueRecord(
+      { ...BASE, recorded_on: '2026-12-18', recorded_at: '08:00' },
+      { userId: 7 },
+    )
+
+    await reconcileServerRecords(
+      [registroServidor('uuid-novo', { id: 20 })],
+      7,
+      { ultimaPagina: true },
+    )
+
+    expect(await getRecord(antigo.client_uuid)).toBeNull()
+    expect(await getRecord(pendente.client_uuid)).not.toBeNull()
+  })
+
+  it('página vazia remove sincronizados e mantém pendentes', async () => {
+    const sincronizado = await enqueueRecord(
+      { ...BASE, recorded_on: '2026-12-20', recorded_at: '08:00' },
+      { userId: 7 },
+    )
+    await markSynced(
+      sincronizado.client_uuid,
+      registroServidor(sincronizado.client_uuid, { id: 10 }),
+    )
+    const pendente = await enqueueRecord(
+      { ...BASE, recorded_on: '2026-12-20', recorded_at: '09:00' },
+      { userId: 7 },
+    )
+
+    await reconcileServerRecords([], 7)
+
+    expect(await getRecord(sincronizado.client_uuid)).not.toBeNull()
+    expect(await getRecord(pendente.client_uuid)).not.toBeNull()
+
+    await reconcileServerRecords([], 7, { ultimaPagina: true })
+
+    expect(await getRecord(sincronizado.client_uuid)).toBeNull()
+    expect(await getRecord(pendente.client_uuid)).not.toBeNull()
+  })
+})

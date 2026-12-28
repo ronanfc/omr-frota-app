@@ -150,23 +150,97 @@ export async function countPendingForUser(userId: number): Promise<number> {
 }
 
 /**
- * Reconcilia a cópia local com os registros do servidor. Se o registro foi
- * encerrado no servidor (outro aparelho ou painel), o Histórico local passa
- * a mostrá-lo encerrado e sincronizado, em vez de continuar aberto.
+ * Ordem do servidor: mais recente primeiro por `recorded_on` e
+ * `recorded_at`; empate pelo `id` (ou `server_id`) e, por fim, `created_at`.
+ * Negativo quando `a` vem antes de `b`.
+ */
+function compararOrdemServidor(
+  a: Pick<OperationRecord, 'recorded_on' | 'recorded_at' | 'id' | 'created_at'> & {
+    server_id?: number | null
+  },
+  b: Pick<OperationRecord, 'recorded_on' | 'recorded_at' | 'id' | 'created_at'> & {
+    server_id?: number | null
+  },
+): number {
+  const chaveA = `${a.recorded_on ?? ''}T${a.recorded_at ?? ''}`
+  const chaveB = `${b.recorded_on ?? ''}T${b.recorded_at ?? ''}`
+
+  if (chaveA !== chaveB) {
+    return chaveB.localeCompare(chaveA)
+  }
+
+  const idA = a.id ?? a.server_id ?? 0
+  const idB = b.id ?? b.server_id ?? 0
+
+  if (idA !== idB) {
+    return idB - idA
+  }
+
+  return (b.created_at ?? '').localeCompare(a.created_at ?? '')
+}
+
+/**
+ * Versão local de um registro sincronizado: o servidor vence em todos os
+ * campos exibidos, preservando o que só existe no aparelho (blobs das fotos,
+ * snapshot do equipamento, cache e identificadores locais).
+ */
+function sincronizarCopiaLocal(
+  local: QueuedRecord,
+  servidor: OperationRecord,
+  agora: string,
+): QueuedRecord {
+  const dados = JSON.parse(JSON.stringify(servidor)) as OperationRecord
+  const closeClientUuid =
+    (
+      servidor as {
+        close_client_uuid?: string | null
+      }
+    ).close_client_uuid ??
+    local.close_client_uuid ??
+    null
+
+  return {
+    ...dados,
+    user_id: local.user_id,
+    created_at: local.created_at,
+    photo_blob: local.photo_blob ?? null,
+    hour_meter_photo_blob: local.hour_meter_photo_blob ?? null,
+    closing_hour_meter_photo_blob: local.closing_hour_meter_photo_blob ?? null,
+    equipment_snapshot: local.equipment_snapshot ?? null,
+    equipment_cache_at: local.equipment_cache_at ?? null,
+    close_client_uuid: closeClientUuid,
+    sync_status: 'synced',
+    attempts: 0,
+    last_error: null,
+    synced_at: agora,
+    server_id: servidor.id ?? local.server_id ?? null,
+    close_sync_status: servidor.closed_on ? 'synced' : 'none',
+    close_last_error: null,
+    closed_synced_at: servidor.closed_on
+      ? (local.closed_synced_at ?? agora)
+      : local.closed_synced_at,
+  }
+}
+
+/**
+ * Reconcilia a cópia local com os registros do servidor. Em registro
+ * sincronizado, a versão do servidor prevalece (inclusive em registro aberto
+ * e em campos alterados no painel). Criação e encerramento locais ainda
+ * pendentes prevalecem até a sincronização. Fora da faixa consultada, as
+ * cópias sincronizadas mais antigas permanecem; com `ultimaPagina`, a faixa é
+ * a conta inteira e as cópias ausentes são removidas (ou voltam à fila se
+ * faltar `server_id`).
  */
 export async function reconcileServerRecords(
   registros: OperationRecord[],
   userId: number,
+  { ultimaPagina = false }: { ultimaPagina?: boolean } = {},
 ): Promise<void> {
-  if (registros.length === 0) {
-    return
-  }
-
   const db = await getDatabase()
   const uuidsDoServidor = new Set(
     registros.map((registro) => registro.client_uuid),
   )
-  const maisAntigo = registros[registros.length - 1]
+  const agora = new Date().toISOString()
 
   for (const servidor of registros) {
     const local = await db.get('records', servidor.client_uuid)
@@ -182,74 +256,26 @@ export async function reconcileServerRecords(
       continue
     }
 
+    // Criação local ainda não confirmada: o aparelho é a fonte da verdade.
+    if (local.sync_status !== 'synced') {
+      continue
+    }
+
     // Um encerramento local ainda pendente é mais novo que o servidor;
     // não o sobrescreve com a versão antiga.
     if (local.closed_on && local.close_sync_status !== 'synced') {
       continue
     }
 
-    if (!servidor.closed_on) {
-      continue
-    }
-
-    const igual =
-      local.closed_on === servidor.closed_on &&
-      local.closed_at === servidor.closed_at &&
-      local.closing_hour_meter === servidor.closing_hour_meter &&
-      local.closing_needs_refueling === servidor.closing_needs_refueling &&
-      local.closing_fuel_liters === servidor.closing_fuel_liters &&
-      local.hour_meter === servidor.hour_meter &&
-      local.close_sync_status === 'synced'
-
-    if (igual) {
-      continue
-    }
-
-    await db.put('records', {
-      ...local,
-      recorded_on: servidor.recorded_on,
-      recorded_at: servidor.recorded_at,
-      hour_meter: servidor.hour_meter,
-      hour_meter_source: servidor.hour_meter_source ?? local.hour_meter_source,
-      operator_name: servidor.operator_name,
-      status: servidor.status,
-      status_label: servidor.status_label ?? local.status_label,
-      stop_started_on: servidor.stop_started_on ?? local.stop_started_on,
-      stop_started_at: servidor.stop_started_at ?? local.stop_started_at,
-      stop_reason: servidor.stop_reason ?? local.stop_reason,
-      stop_reason_label: servidor.stop_reason_label ?? local.stop_reason_label,
-      return_forecast_at: servidor.return_forecast_at ?? local.return_forecast_at,
-      location: servidor.location ?? local.location,
-      needs_refueling: servidor.needs_refueling ?? local.needs_refueling,
-      fuel_liters: servidor.fuel_liters ?? local.fuel_liters,
-      notes: servidor.notes ?? local.notes,
-      equipment: servidor.equipment ?? local.equipment,
-      equipment_code: servidor.equipment_code ?? local.equipment_code,
-      closed_on: servidor.closed_on,
-      closed_at: servidor.closed_at,
-      closing_hour_meter: servidor.closing_hour_meter,
-      closing_hour_meter_source: servidor.closing_hour_meter_source,
-      closing_needs_refueling:
-        servidor.closing_needs_refueling ?? local.closing_needs_refueling,
-      closing_fuel_liters:
-        servidor.closing_fuel_liters !== undefined
-          ? servidor.closing_fuel_liters
-          : local.closing_fuel_liters,
-      closing_hour_meter_photo_url: servidor.closing_hour_meter_photo_url,
-      photo_url: servidor.photo_url ?? local.photo_url,
-      equipment_photo_url: servidor.equipment_photo_url ?? local.equipment_photo_url,
-      cache_warning: servidor.cache_warning ?? local.cache_warning,
-      close_sync_status: 'synced',
-      close_last_error: null,
-      closed_synced_at: new Date().toISOString(),
-      server_id: servidor.id ?? local.server_id,
-    })
+    await db.put('records', sincronizarCopiaLocal(local, servidor, agora))
   }
 
-  // Cópias locais sincronizadas que não existem mais no servidor (registro
-  // apagado no painel) saem do aparelho. A comparação com o registro mais
-  // antigo da página evita apagar registros que ficaram fora do limite.
+  // Cópias locais sincronizadas que não existem mais na faixa consultada
+  // saem do aparelho. Sem `ultimaPagina`, só é analisada a faixa que vai do
+  // registro mais recente até o mais antigo da janela carregada.
   const locais = await listRecordsForUser(userId)
+  const maisAntigo =
+    registros.length > 0 ? registros[registros.length - 1] : null
 
   for (const local of locais) {
     if (local.sync_status !== 'synced') {
@@ -264,8 +290,14 @@ export async function reconcileServerRecords(
       continue
     }
 
-    if (maisAntigo && compararRegistros(local, maisAntigo) > 0) {
-      continue
+    if (!ultimaPagina) {
+      if (!maisAntigo) {
+        continue
+      }
+
+      if (compararOrdemServidor(local, maisAntigo) > 0) {
+        continue
+      }
     }
 
     // Nunca recebeu id do servidor: a criação não chegou lá. Volta para

@@ -576,6 +576,15 @@ function atualizarUsuario(usuario: User): void {
   }
 }
 
+function selecionarAba(aba: Exclude<Tela, 'settings'>): void {
+  if (aba === 'history' && tela.value === 'history') {
+    atualizacao.value += 1
+    return
+  }
+
+  tela.value = aba
+}
+
 async function instalar(): Promise<void> {
   fecharMenu()
 
@@ -847,7 +856,7 @@ async function instalar(): Promise<void> {
         class="aba"
         :class="{ ativa: tela === aba.id }"
         :aria-current="tela === aba.id ? 'page' : undefined"
-        @click="tela = aba.id"
+        @click="selecionarAba(aba.id)"
       >
         <span class="aba-icone" aria-hidden="true">{{ aba.icone }}</span>
         <span>{{ aba.rotulo }}</span>

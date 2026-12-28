@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { listMyRecords } from '../api'
+import { listMyRecordsPage } from '../api'
 import Avatar from '../components/Avatar.vue'
 import CloseRecord from '../components/CloseRecord.vue'
 import RecordDetail from '../components/RecordDetail.vue'
@@ -162,8 +162,11 @@ async function carregar({ mostrarCarregando = true } = {}): Promise<void> {
   }
 
   try {
-    const doServidor = await listMyRecords(5)
-    await reconcileServerRecords(doServidor, props.user.id)
+    const pagina = await listMyRecordsPage({ page: 1, perPage: 5 })
+    const doServidor = pagina.items
+    await reconcileServerRecords(doServidor, props.user.id, {
+      ultimaPagina: pagina.lastPage <= 1,
+    })
 
     const [filaAtualizada, locaisAtualizados] = await Promise.all([
       listPendingForUser(props.user.id),
