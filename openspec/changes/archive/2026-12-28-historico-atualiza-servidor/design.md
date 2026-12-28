@@ -127,6 +127,15 @@ Alternativa descartada: continuar comparando campo a campo para evitar o
 `put`. São dezenas de registros pequenos por atualização; a gravação direta é
 mais simples, cobre todos os campos e não deixa atualização passar despercebida.
 
+**Resposta de criação e encerramento fora da listagem:** `POST /records` e
+`POST /records/{id}/close` devolvem o registro dentro de `data`. `createRecord`
+e `closeRecord` em `src/api.ts` desembrulham `data` (com fallback para resposta
+sem envelope) antes de devolver o registro; assim `markCreated`/`markClosed`
+grava o `server_id` na hora. Sem isso, quando o servidor responde com um
+registro que não aparece na listagem (por exemplo, excluído no painel), o
+reconcile o encontra sincronizado e sem `server_id` e o devolve para a fila,
+repetindo o envio indefinidamente.
+
 Poda depois de reconciliar a janela:
 - Candidato a poda: local sincronizado sem pendência de criação ou encerramento
   ausente da janela do servidor.
@@ -168,7 +177,8 @@ Poda depois de reconciliar a janela:
 Sem `@vue/test-utils`, cobrir em funções puras e módulos:
 - `api.test.ts`: montagem da URL com `mine=1&per_page=20&page=N`, leitura de
   `data` e `meta` (`last_page`/`total`) e fallback sem `meta`; Dashboard
-  continua chamando `per_page=5`.
+  continua chamando `per_page=5`; desembrulho de `data` em `createRecord` e
+  `closeRecord`.
 - `queue.test.ts`: reconciliação sobrescreve registro aberto e campos fora do
   encerramento; preserva criação pendente, encerramento pendente e blobs;
   remove sincronizado apagado dentro da janela e mantém o mais antigo fora da

@@ -26,9 +26,38 @@ O aplicativo SHALL ser publicado em `/frota/` da mesma instância do site, com m
 - **WHEN** o navegador não oferece instalação (por exemplo, já instalado ou sem suporte)
 - **THEN** o botão de instalar não aparece e o restante da tela permanece inalterado
 
-#### Scenario: Endereço padrão é a própria origem
-- **WHEN** o aplicativo roda a partir de `/frota/` no mesmo servidor do site
-- **THEN** a API é usada na própria origem (`/api/v1`), sem endereço fixo embutido no código e sem campo de endereço na tela
+### Requirement: Atualização do aplicativo instalado
+
+O aplicativo SHALL verificar a existência de uma nova versão do service worker
+ao voltar ao primeiro plano/ficar visível, ao receber foco, ao recuperar a
+conexão e periodicamente enquanto estiver aberto, respeitando um intervalo
+mínimo entre consultas e sem sobrepor consultas em andamento. Falhas de rede na
+verificação SHALL ser ignoradas até o próximo gatilho. Ao encontrar uma versão
+nova e ativá-la, o aplicativo SHALL assumir o build novo, recarregando a página.
+
+#### Scenario: Nova versão ao retomar o app
+- **WHEN** o aplicativo instalado está em segundo plano com um build antigo e volta a ficar visível depois de um deploy que gerou um novo `sw.js`
+- **THEN** o aplicativo consulta o service worker, ativa a versão nova e recarrega com o build atualizado
+
+#### Scenario: Nova versão ao receber foco
+- **WHEN** a janela do aplicativo recebe foco depois de um deploy
+- **THEN** o aplicativo consulta o service worker e aplica a versão nova quando existir
+
+#### Scenario: Nova versão ao recuperar a conexão
+- **WHEN** a conexão volta enquanto o aplicativo está aberto e há um deploy novo
+- **THEN** o aplicativo consulta o service worker e atualiza
+
+#### Scenario: Consulta periódica com o app aberto
+- **WHEN** o aplicativo permanece aberto e um novo build é publicado
+- **THEN** em até 30 minutos a verificação periódica encontra a versão nova e atualiza, sem precisar fechar o app
+
+#### Scenario: Gatilhos simultâneos não duplicam consultas
+- **WHEN** o app fica visível e recebe foco ao mesmo tempo ou uma consulta ainda está em andamento
+- **THEN** apenas uma consulta ao service worker fica em execução e o intervalo mínimo evita consultas repetidas
+
+#### Scenario: Falha na verificação não atrapalha o app
+- **WHEN** o aparelho está sem conexão ou a consulta ao service worker falha
+- **THEN** o erro é ignorado, o app continua funcionando na versão atual e uma nova tentativa acontece no próximo gatilho
 
 ### Requirement: Login e sessão no aparelho
 
@@ -252,19 +281,19 @@ O aplicativo SHALL enviar a fila do usuário autenticado ao servidor ao abrir, a
 
 ### Requirement: Histórico e exportação CSV
 
-A aba Histórico SHALL listar os registros do aparelho pertencentes ao usuário autenticado, do mais recente para o mais antigo, com equipamento, data e hora de abertura, operador, leitura de abertura, estado aberto/encerrado, origem do horímetro de abertura e de encerramento, data e hora de encerramento, leitura de encerramento, local, situação operacional, dados de parada e aviso de cache desatualizado, exibindo o estado de sincronização. Nos registros abertos, SHALL exibir a ação Encerrar. SHALL permitir exportar os registros desse usuário em CSV.
+A aba Histórico SHALL listar os registros do usuário autenticado, do mais recente para o mais antigo, com os dados do registro, origem do horímetro, estado aberto/encerrado, aviso de cache e estado de sincronização, exibindo Encerrar nos abertos, e SHALL permitir exportar CSV. Com conexão, SHALL atualizar ao acessar a aba, ao tocar de novo nela, ao retomar o app e após sincronizar, paginando 20 registros com Carregar mais e oferecendo Atualizar manual; sem conexão, SHALL mostrar todos os registros locais com Atualizar e Carregar mais desabilitados.
 
 #### Scenario: Histórico vazio
-- **WHEN** não há registros do usuário autenticado no aparelho
+- **WHEN** não há registros do usuário autenticado no aparelho nem no servidor
 - **THEN** a aba mostra a mensagem de nenhum registro salvo
 
 #### Scenario: Exportação CSV
 - **WHEN** o operador toca em Exportar CSV
-- **THEN** o arquivo é baixado com separador ponto e vírgula e codificação compatível com o Excel em português
+- **THEN** o arquivo é baixado com separador ponto e vírgula e codificação compatível com o Excel em português, com todos os registros do usuário disponíveis no aparelho, independentemente da página carregada
 
 #### Scenario: Registro pendente aparece no histórico
 - **WHEN** existe um registro ainda não sincronizado do usuário autenticado
-- **THEN** o histórico o exibe com o rótulo de pendente
+- **THEN** o histórico o exibe com o rótulo de pendente entre os primeiros registros, sem contar no limite de 20 do servidor
 
 #### Scenario: Histórico não mistura operadores
 - **WHEN** o aparelho já foi usado por outro usuário
@@ -289,6 +318,50 @@ A aba Histórico SHALL listar os registros do aparelho pertencentes ao usuário 
 #### Scenario: Encerramento no CSV
 - **WHEN** o operador exporta o CSV com registros encerrados
 - **THEN** o arquivo inclui o estado, a data e hora de encerramento e a leitura de encerramento
+
+#### Scenario: Atualização ao acessar a aba
+- **WHEN** o operador entra na aba Histórico com conexão
+- **THEN** o aplicativo consulta no servidor os 20 registros mais recentes da conta, reconcilia com o aparelho e exibe o resultado, mostrando spinner durante a busca e a lista local enquanto ela não termina
+
+#### Scenario: Re-toque na aba ativa
+- **WHEN** o operador já está no Histórico e toca de novo na aba Histórico com conexão
+- **THEN** o aplicativo revalida as páginas já carregadas no servidor, mantendo a quantidade carregada
+
+#### Scenario: Retomada do app no Histórico
+- **WHEN** o aplicativo volta ao primeiro plano ou recebe foco com a aba Histórico aberta e conexão
+- **THEN** o aplicativo revalida as páginas já carregadas no servidor e mantém os registros já carregados, sem voltar para 20
+
+#### Scenario: Atualização manual
+- **WHEN** o operador toca em Atualizar com conexão
+- **THEN** o aplicativo busca no servidor as páginas já carregadas, reconcilia e atualiza a lista, sem enviar registros pendentes, mostrando spinner e o rótulo Atualizando…
+
+#### Scenario: Atualizar offline
+- **WHEN** o aparelho está sem conexão
+- **THEN** o botão Atualizar e o botão Carregar mais ficam desabilitados e o histórico mostra todos os registros locais do usuário
+
+#### Scenario: Falha ao atualizar
+- **WHEN** a consulta ao servidor falha por rede ou erro do servidor
+- **THEN** o histórico mantém a lista utilizável com os registros locais do aparelho, avisa que não foi possível atualizar e oferece Tentar de novo, sem apagar os dados locais
+
+#### Scenario: Horário da última atualização
+- **WHEN** uma atualização do servidor termina com sucesso
+- **THEN** o histórico exibe Atualizado em HH:mm com o horário local dessa atualização
+
+#### Scenario: Paginação em 20 registros
+- **WHEN** a conta tem mais de 20 registros no servidor
+- **THEN** o histórico mostra os 20 mais recentes, acrescidos dos pendentes locais, e oferece o botão Carregar mais
+
+#### Scenario: Carregar mais
+- **WHEN** o operador toca em Carregar mais com conexão
+- **THEN** o aplicativo busca os próximos 20 registros no servidor, reconcilia e acrescenta os novos à lista sem duplicar, mostrando spinner durante a busca
+
+#### Scenario: Fim da lista
+- **WHEN** a última página do servidor já foi carregada
+- **THEN** o botão Carregar mais deixa de ser exibido
+
+#### Scenario: Falha ao carregar mais
+- **WHEN** a busca da próxima página falha
+- **THEN** os registros já carregados permanecem e o operador pode tentar de novo
 
 ### Requirement: Ajustes do aplicativo
 
@@ -539,9 +612,34 @@ Todo registro, aberto ou encerrado, SHALL exibir a ação “Ver detalhes” no 
 - **WHEN** o aplicativo está no tema escuro
 - **THEN** o modal de detalhes usa as cores escuras do tema, sem fundo branco fixo
 
+### Requirement: Motivo do erro de envio no detalhe
+
+O modal de detalhes SHALL exibir em texto pequeno, logo abaixo do “ID do
+registro”, o motivo do erro de envio de abertura e/ou de encerramento quando
+houver erro ativo (`sync_status === 'error'` ou `close_sync_status === 'error'`).
+A seção Envio SHALL mostrar apenas o estado geral da sincronização, sem repetir
+a mensagem do erro. O comportamento vale para o modal aberto pelo dashboard e
+pelo histórico.
+
+#### Scenario: Motivo do erro de envio no detalhe
+- **WHEN** o operador abre os detalhes de um registro com erro de envio da abertura ou do encerramento
+- **THEN** o motivo é exibido em texto pequeno logo abaixo de “ID do registro”, além do estado de envio na seção Envio
+
+#### Scenario: Motivo de abertura e encerramento juntos
+- **WHEN** o registro tem erro ativo na abertura e no encerramento
+- **THEN** os dois motivos aparecem em linhas pequenas separadas abaixo de “ID do registro”
+
+#### Scenario: Sem erro de envio não mostra motivo
+- **WHEN** o registro está sincronizado, pendente ou sem erro ativo, mesmo que tenha texto antigo de tentativa anterior
+- **THEN** nenhum motivo de erro é exibido abaixo de “ID do registro”
+
+#### Scenario: Detalhes abertos pelo histórico
+- **WHEN** o operador abre os detalhes de um registro com erro a partir da aba Histórico
+- **THEN** o motivo do erro aparece abaixo do ID do registro do mesmo modo que no dashboard
+
 ### Requirement: Reconciliação do histórico local
 
-O aplicativo SHALL reconciliar a cópia local de cada registro com a lista do servidor ao carregar o dashboard e o histórico. Quando o registro estiver encerrado no servidor, o histórico local SHALL refletir o encerramento, com a data, a leitura e a origem finais, e SHALL NOT oferecer a ação Encerrar novamente. Um encerramento local ainda pendente de envio SHALL prevalecer até a sincronização; o servidor SHALL NOT desfazer o encerramento local pendente. O aplicativo SHALL espelhar no aparelho os registros do usuário que só existem no servidor, para o histórico mostrar a mesma conta do dashboard. Uma cópia local marcada como sincronizada que não existir no servidor SHALL voltar para a fila quando não tiver `server_id` (a criação não chegou ao servidor) e SHALL ser removida quando tiver `server_id` (registro apagado no servidor), limitando a análise à faixa de registros consultada. O vínculo dos registros SHALL ser por `client_uuid` e `user_id`, nunca pelo nome do equipamento.
+Ao consultar o servidor, o aplicativo SHALL reconciliar a cópia local por `client_uuid` e `user_id`, nunca pelo nome do equipamento. Em registro sincronizado, a versão do servidor SHALL prevalecer, inclusive em registro aberto e em qualquer campo alterado no painel. Criação e encerramento locais pendentes SHALL prevalecer até a sincronização, preservando os dados só do aparelho. Registro só do servidor SHALL ser espelhado; cópia sincronizada ausente na faixa consultada SHALL voltar à fila sem `server_id` ou ser removida com `server_id`.
 
 #### Scenario: Encerrado no servidor e aberto no aparelho
 - **WHEN** o registro está encerrado no servidor e a cópia local ainda está aberta
@@ -551,17 +649,37 @@ O aplicativo SHALL reconciliar a cópia local de cada registro com a lista do se
 - **WHEN** o registro foi encerrado no aparelho e ainda não foi sincronizado
 - **THEN** a reconciliação preserva o encerramento local, a pendência e a ação de tentar de novo
 
+#### Scenario: Criação local pendente
+- **WHEN** o registro foi criado no aparelho e ainda não foi sincronizado
+- **THEN** a reconciliação preserva os dados locais, os blobs de foto e o estado pendente, sem sobrescrever com uma versão do servidor nem marcar como sincronizado
+
 #### Scenario: Registro só existe no servidor
 - **WHEN** o registro foi criado no painel ou em outro aparelho e não está no IndexedDB
 - **THEN** o aplicativo espelha a cópia local e o histórico passa a mostrá-lo junto com os demais da conta
 
 #### Scenario: Cópia local sem id do servidor
-- **WHEN** a cópia local está marcada como sincronizada, não tem `server_id` e não aparece no servidor
+- **WHEN** a cópia local está marcada como sincronizada, não tem `server_id` e não aparece na faixa consultada do servidor
 - **THEN** o aplicativo a devolve para a fila como pendente, para aparecer no dashboard e ser sincronizada
 
+#### Scenario: Registro devolvido fora da listagem
+- **WHEN** o servidor responde à criação ou ao encerramento com o registro em `data` e esse registro não aparece na listagem do servidor (por exemplo, excluído no painel)
+- **THEN** o aplicativo grava o `server_id`, mantém o registro sincronizado e não o devolve para a fila como pendente
+
 #### Scenario: Registro apagado no servidor
-- **WHEN** a cópia local está sincronizada, tem `server_id` e o registro não existe mais na lista do servidor
-- **THEN** o aplicativo remove a cópia local e o histórico deixa de mostrá-la
+- **WHEN** a cópia local está sincronizada, tem `server_id` e o registro não existe mais na faixa consultada do servidor
+- **THEN** o aplicativo remove a cópia local e o histórico deixa de mostrá-la, sem remover registros sincronizados mais antigos fora da faixa consultada
+
+#### Scenario: Registro aberto atualizado no servidor
+- **WHEN** um registro sincronizado e aberto teve situação, local, observações, equipamento ou outro campo alterado no servidor
+- **THEN** a cópia local e o histórico passam a mostrar os dados novos do servidor
+
+#### Scenario: Registro encerrado atualizado no servidor
+- **WHEN** um registro sincronizado e encerrado teve qualquer campo alterado no servidor, mesmo sem mudar os dados de encerramento
+- **THEN** a cópia local e o histórico passam a mostrar os dados novos do servidor
+
+#### Scenario: Servidor sem registros
+- **WHEN** a primeira página consultada volta vazia e existem cópias locais sincronizadas sem pendência do usuário
+- **THEN** o aplicativo remove essas cópias locais e mantém apenas os registros pendentes
 
 #### Scenario: Mesmo nome de equipamento, registros diferentes
 - **WHEN** dois registros usam o mesmo nome de equipamento, mas têm `client_uuid` diferentes

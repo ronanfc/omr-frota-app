@@ -35,6 +35,10 @@ aparelho como reserva.
   do servidor em registros abertos e em qualquer campo do registro passam a
   refletir no aparelho. A remoção local por registro apagado no servidor fica
   limitada à janela de registros consultada.
+- Ler o registro devolvido em `data` nas respostas de criação e encerramento da
+  API para gravar o `server_id` local; assim um registro que não aparece na
+  listagem do servidor (por exemplo, excluído no painel) não volta para pendente
+  depois de sincronizado.
 - Não depende de contrato novo na API do site: `GET /api/v1/records` já aceita
   `page` e `per_page` (até 50) e devolve a paginação do Laravel; o app passa a
   ler `last_page`/`total` em vez de descartar os metadados.

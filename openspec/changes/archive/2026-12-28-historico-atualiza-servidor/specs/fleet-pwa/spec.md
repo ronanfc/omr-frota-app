@@ -108,6 +108,10 @@ Ao consultar o servidor, o aplicativo SHALL reconciliar a cópia local por `clie
 - **WHEN** a cópia local está marcada como sincronizada, não tem `server_id` e não aparece na faixa consultada do servidor
 - **THEN** o aplicativo a devolve para a fila como pendente, para aparecer no dashboard e ser sincronizada
 
+#### Scenario: Registro devolvido fora da listagem
+- **WHEN** o servidor responde à criação ou ao encerramento com o registro em `data` e esse registro não aparece na listagem do servidor (por exemplo, excluído no painel)
+- **THEN** o aplicativo grava o `server_id`, mantém o registro sincronizado e não o devolve para a fila como pendente
+
 #### Scenario: Registro apagado no servidor
 - **WHEN** a cópia local está sincronizada, tem `server_id` e o registro não existe mais na faixa consultada do servidor
 - **THEN** o aplicativo remove a cópia local e o histórico deixa de mostrá-la, sem remover registros sincronizados mais antigos fora da faixa consultada
