@@ -2,11 +2,24 @@ import { createApp } from 'vue'
 import { registerSW } from 'virtual:pwa-register'
 import App from './App.vue'
 import './styles.css'
+import { iniciarVerificacaoAtualizacao } from './updateCheck'
+
+let pararVerificacaoAtualizacao: (() => void) | null = null
 
 registerSW({
   immediate: true,
   onOfflineReady() {
     window.dispatchEvent(new Event('pwa-offline-ready'))
+  },
+  onRegisteredSW(_swUrl, registration) {
+    if (!registration) {
+      return
+    }
+
+    pararVerificacaoAtualizacao?.()
+    pararVerificacaoAtualizacao = iniciarVerificacaoAtualizacao({
+      registro: registration,
+    })
   },
 })
 

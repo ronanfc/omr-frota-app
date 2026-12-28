@@ -187,6 +187,7 @@ src/
   queue.ts        fila offline em IndexedDB, por usuário
   sync.ts         envio sequencial, idempotente e tratamento de erros
   autoSync.ts     gatilhos de sincronização automática (online, foco, visibilidade e retry)
+  updateCheck.ts  verificação de nova versão do service worker ao retomar o app
   dashboard.ts    fusão cache + pendentes, deduplicada por client_uuid
   history.ts      janela paginada do histórico, modo local e rótulos
   csv.ts          exportação com BOM e separador ;
@@ -207,6 +208,12 @@ scripts/
 
 ## Observações
 
+- O PWA usa service worker com `autoUpdate`: o app confere se há uma versão
+  nova ao abrir, ao voltar ao primeiro plano/foco, ao recuperar a conexão e a
+  cada 30 minutos, recarregando quando o service worker novo é ativado. Um PWA
+  instalado que estava aberto em segundo plano pode precisar ser fechado e
+  reaberto uma vez depois do deploy para carregar essa verificação; confira
+  também se `sw.js` e `index.html` chegam com `Cache-Control: no-cache`.
 - Stack: Vue 3 (Composition API) + TypeScript, conferida por `vue-tsc`.
 - Nome e foto exigem conexão; a fila offline é só de registros.
 - O Histórico busca os registros do servidor sempre que a aba é acessada, ao
