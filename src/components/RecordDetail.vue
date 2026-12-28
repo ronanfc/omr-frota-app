@@ -78,6 +78,20 @@ const syncInfo = computed(() => {
   return null
 })
 
+const motivosErroEnvio = computed(() => {
+  const motivos: string[] = []
+
+  if (props.record.sync_status === 'error' && props.record.last_error) {
+    motivos.push(props.record.last_error)
+  }
+
+  if (props.record.close_sync_status === 'error' && props.record.close_last_error) {
+    motivos.push(props.record.close_last_error)
+  }
+
+  return motivos
+})
+
 function urlFoto(blob: Blob | null | undefined, url?: string | null): string | null {
   if (blob && typeof URL !== 'undefined' && URL.createObjectURL) {
     return URL.createObjectURL(blob)
@@ -224,15 +238,20 @@ onBeforeUnmount(() => {
         <p class="mensagem-aviso">{{ record.cache_warning }}</p>
       </section>
 
-      <section v-if="syncInfo || record.last_error || record.close_last_error" class="detalhe-secao">
+      <section v-if="syncInfo" class="detalhe-secao">
         <h3>Envio</h3>
-        <p v-if="syncInfo" class="dica">{{ syncInfo }}</p>
-        <p v-if="record.last_error" class="item-erro">{{ record.last_error }}</p>
-        <p v-if="record.close_last_error" class="item-erro">{{ record.close_last_error }}</p>
+        <p class="dica">{{ syncInfo }}</p>
       </section>
 
         <p class="dica detalhe-auditoria">
           ID do registro: {{ record.client_uuid }}
+        </p>
+        <p
+          v-for="(motivo, indice) in motivosErroEnvio"
+          :key="indice"
+          class="detalhe-erro-envio"
+        >
+          <small>{{ motivo }}</small>
         </p>
       </div>
 
@@ -356,5 +375,15 @@ onBeforeUnmount(() => {
 .detalhe-auditoria {
   margin-top: 1rem;
   word-break: break-all;
+}
+
+.detalhe-erro-envio {
+  margin: 0.35rem 0 0;
+  color: var(--erro-texto);
+  overflow-wrap: anywhere;
+}
+
+.detalhe-erro-envio small {
+  font-size: 0.78rem;
 }
 </style>
