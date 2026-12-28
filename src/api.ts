@@ -378,6 +378,26 @@ function adicionarSimNao(
 }
 
 /**
+ * O Laravel devolve o registro dentro de `data`. Quando o mesmo lançamento
+ * já existe excluído no painel, o reenvio recebe esse registro sem que ele
+ * apareça na listagem; sem ler o `id` daqui, o aparelho fica sem `server_id`
+ * e o reconcile devolve o registro para a fila.
+ */
+function extrairRegistro(
+  resposta: OperationRecord | { data?: OperationRecord },
+): OperationRecord {
+  if (resposta && typeof resposta === 'object' && 'data' in resposta) {
+    const aninhado = (resposta as { data?: OperationRecord }).data
+
+    if (aninhado) {
+      return aninhado
+    }
+  }
+
+  return resposta as OperationRecord
+}
+
+/**
  * Envia a abertura ou um registro já encerrado (quando o operador criou e
  * encerrou offline antes do primeiro sync). As fotos têm papéis distintos:
  * `photo` é o visor de abertura, `equipment_photo` é o equipamento e
@@ -451,7 +471,11 @@ export async function createRecord(
     )
   }
 
-  return requisicao<OperationRecord>('/records', { method: 'POST', body: dados })
+  const resposta = await requisicao<
+    OperationRecord | { data?: OperationRecord }
+  >('/records', { method: 'POST', body: dados })
+
+  return extrairRegistro(resposta)
 }
 
 /** Encerra um registro que já existe no servidor. */
@@ -486,10 +510,11 @@ export async function closeRecord(
     )
   }
 
-  return requisicao<OperationRecord>(
-    `/records/${registro.server_id}/close`,
-    { method: 'POST', body: dados },
-  )
+  const resposta = await requisicao<
+    OperationRecord | { data?: OperationRecord }
+  >(`/records/${registro.server_id}/close`, { method: 'POST', body: dados })
+
+  return extrairRegistro(resposta)
 }
 
 function nomeDoArquivo(blob: Blob): string {

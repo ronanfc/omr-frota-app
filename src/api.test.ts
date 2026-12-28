@@ -165,6 +165,32 @@ describe('API da frota', () => {
     expect(corpo.get('closing_hour_meter_photo')).toBeTruthy()
   })
 
+  it('desembrulha o registro devolvido em data na criação e no encerramento', async () => {
+    fetchMock.mockResolvedValueOnce(
+      resposta(201, {
+        data: { id: 21, client_uuid: 'uuid-1', user_id: 7 },
+      }),
+    )
+
+    const criado = await createRecord(registro())
+
+    expect(criado.id).toBe(21)
+    expect(criado.client_uuid).toBe('uuid-1')
+
+    fetchMock.mockResolvedValueOnce(
+      resposta(200, {
+        data: { id: 22, client_uuid: 'uuid-2', user_id: 7 },
+      }),
+    )
+
+    const encerrado = await closeRecord(
+      registro({ server_id: 22, close_client_uuid: 'close-1' }),
+    )
+
+    expect(encerrado.id).toBe(22)
+    expect(encerrado.client_uuid).toBe('uuid-2')
+  })
+
   it('envia o encerramento para o registro existente', async () => {
     fetchMock.mockResolvedValue(resposta(200, { id: 12 }))
 
